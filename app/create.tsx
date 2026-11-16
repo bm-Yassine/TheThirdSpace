@@ -156,7 +156,6 @@ export default function CreateEventScreen() {
       // creation is still possible rather than dead-ending the user.
       setUserProfile({
         uid: user.uid,
-        email: user.email || '',
         displayName: user.displayName || 'User',
         photoURL: user.photoURL || null,
         createdAt: new Date(),
@@ -568,7 +567,6 @@ export default function CreateEventScreen() {
           name:
             userProfile.displayName ||
             currentUser.displayName ||
-            currentUser.email ||
             'User',
           photoURL: userProfile.photoURL,
         },

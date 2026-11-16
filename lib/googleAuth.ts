@@ -87,8 +87,7 @@ export function useGoogleSignIn(options: {
 
         if (isNewUser) {
           await dataService.createUserProfile(result.user.uid, {
-            email: result.user.email || '',
-            displayName: result.user.displayName || result.user.email?.split('@')[0] || 'User',
+            displayName: result.user.displayName || 'User',
             photoURL: result.user.photoURL || null,
             createdAt: new Date(),
             updatedAt: new Date(),

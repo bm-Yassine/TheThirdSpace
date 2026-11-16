@@ -350,7 +350,7 @@ export default function ProfileScreen() {
               </Pressable>
               <View style={{ flex: 1 }}>
                 <Text style={styles.h2}>{profile?.displayName || 'User'}</Text>
-                <Text style={styles.muted}>{profile?.email || user?.email || ''}</Text>
+                <Text style={styles.muted}>{user?.email || ''}</Text>
               </View>
               {!isEditing && (
                 <Pressable onPress={() => setIsEditing(true)} style={styles.ghostIconBtn} hitSlop={8}>

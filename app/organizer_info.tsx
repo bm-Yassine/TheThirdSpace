@@ -77,7 +77,6 @@ export default function OrganizerInfoScreen() {
           uid: profile.uid,
           name: profile.displayName || 'Unknown Organizer',
           photoURL: profile.photoURL,
-          email: profile.email,
           bio: profile.bio || 'Hi! I\'m an event organizer passionate about bringing people together for amazing experiences.',
           stats: profile.stats,
         });

@@ -34,6 +34,7 @@ import {
   getDocs,
   setDoc,
   updateDoc,
+  deleteField,
   deleteDoc,
   query,
   where,
@@ -153,7 +154,6 @@ export const authService = {
     if (userCredential.user) {
       try {
         await dataService.createUserProfile(userCredential.user.uid, {
-          email: userCredential.user.email || email,
           displayName: displayName || 'User',
           photoURL: userCredential.user.photoURL || null,
           createdAt: new Date(),
@@ -235,7 +235,15 @@ export const authService = {
 // User Profile type
 export interface UserProfile {
   uid?: string;
-  email: string;
+  /**
+   * Never written any more. A user document is readable by every signed-in
+   * user — that is what makes names and photos work — so an email stored in
+   * it was an address book anyone could download. The address lives in
+   * Firebase Authentication, where only its owner and the server can read it.
+   * The field stays in the type only so documents written before the fix can
+   * be recognised and scrubbed.
+   */
+  email?: string;
   displayName: string;
   photoURL?: string | null;
   bio?: string;
@@ -341,7 +349,6 @@ const firestoreDataService = {
     const userRef = doc(db, 'users', uid);
     const profile: UserProfile = {
       uid,
-      email: profileData.email || '',
       displayName: profileData.displayName || 'User',
       photoURL: profileData.photoURL || null,
       bio: profileData.bio || '',
@@ -360,16 +367,21 @@ const firestoreDataService = {
 
   async ensureUserProfileFromAuthUser(user: User, displayNameOverride?: string) {
     const existing = await this.getUserProfile(user.uid).catch(() => null);
-    if (existing) return existing;
+    if (existing) {
+      // Profiles created before the fix carry the owner's email in a document
+      // every signed-in user can read. Remove it the next time they sign in.
+      if (existing.email !== undefined) {
+        await updateDoc(doc(db, 'users', user.uid), { email: deleteField() }).catch(() => undefined);
+        delete existing.email;
+      }
+      return existing;
+    }
 
-    const derivedName =
-      displayNameOverride?.trim() ||
-      user.displayName ||
-      user.email?.split('@')[0] ||
-      'User';
+    // Not derived from the email address: even the part before the @ is
+    // enough to find someone, and this name is shown to strangers.
+    const derivedName = displayNameOverride?.trim() || user.displayName || 'User';
 
     return this.createUserProfile(user.uid, {
-      email: user.email || '',
       displayName: derivedName,
       photoURL: user.photoURL || null,
       createdAt: new Date(),
@@ -1156,7 +1168,7 @@ const firestoreDataService = {
       participantIds: [user.uid, otherUserId],
       participantProfiles: {
         [user.uid]: {
-          displayName: me?.displayName || user.displayName || user.email || 'User',
+          displayName: me?.displayName || user.displayName || 'User',
           photoURL: me?.photoURL || user.photoURL || null,
         },
         [otherUserId]: {
