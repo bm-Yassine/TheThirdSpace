@@ -1,0 +1,253 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Third Space: identity proposal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#06080F;color:#E8EAF2;font:14px/1.45 Inter,system-ui,sans-serif;padding:28px 20px 60px}
+h1{font:700 26px/1.15 'Space Grotesk',sans-serif;margin:0 0 6px}.lede{color:#9AA2BA;max-width:70ch;margin:0 0 26px}
+.wrap{max-width:1180px;margin:0 auto}
+.night{--ground:#0B0F1A;--raised:#141B2D;--raised2:#1C2440;--line:rgba(255,255,255,.09);--line-2:rgba(255,255,255,.14);--text:#F4F5F9;--text2:#A7AEC4;--text3:#6F7893;--indigo:#8083F7;--coral:#FF8466;--mint:#35D9BA;--on:#0B0F1A}
+.day{--ground:#F6F2EC;--raised:#FFFFFF;--raised2:#EEE9E1;--line:rgba(22,24,45,.09);--line-2:rgba(22,24,45,.14);--text:#16182D;--text2:#575B7A;--text3:#8C90A8;--indigo:#5558E6;--coral:#EE6240;--mint:#0E9F86;--on:#FFFFFF}
+.shared,.dir{border:1px solid rgba(255,255,255,.08);border-radius:22px;padding:22px;margin-bottom:22px;background:#0A0D17}
+.dir header,.shared header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.dn{display:flex;gap:12px;align-items:center}.dn svg{--text:#F4F5F9;--indigo:#8083F7}
+h2{font:700 19px/1.2 'Space Grotesk',sans-serif;margin:0}header p{margin:2px 0 0;color:#9AA2BA;font-size:13px;max-width:60ch}
+.sw{display:flex;gap:6px}.sw i{width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.18)}
+.phones{display:flex;gap:22px;flex-wrap:wrap;justify-content:center}
+.phone{position:relative;width:300px;height:620px;border-radius:34px;overflow:hidden;border:7px solid #1A1F2E;background:var(--ground);color:var(--text);flex:none}
+.page{padding:18px 16px 0}
+.phead{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+h4{font:700 24px/1 'Space Grotesk',sans-serif;margin:0;letter-spacing:-.02em}
+.ib{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--raised);border:1px solid var(--line);color:var(--text2)}
+.hero{display:flex;gap:14px;align-items:center;margin-bottom:14px}
+.lvl{position:relative;width:92px;height:92px;flex:none}.lvl .av{position:absolute;inset:11px}
+.av{display:grid;place-items:center;border-radius:50%;font:600 10px Inter;color:#fff}.av.xl{font:700 22px 'Space Grotesk'}
+.a1{background:linear-gradient(140deg,var(--coral),var(--indigo))}
+.name{font:700 19px/1.1 'Space Grotesk';letter-spacing:-.01em}
+.lvlname{font-weight:600;color:var(--indigo);margin-top:3px;font-size:13px}.lvlname span{color:var(--text3);font-weight:400;margin-left:4px}
+.streak{display:inline-flex;gap:5px;align-items:center;margin-top:7px;padding:4px 10px 4px 8px;border-radius:99px;background:color-mix(in srgb,var(--coral) 16%,transparent);color:var(--coral);font-size:12px;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);background:var(--raised);border:1px solid var(--line);border-radius:16px;padding:11px 4px;margin-bottom:14px;text-align:center}
+.stats b{display:block;font:700 17px 'Space Grotesk'}.stats span{font-size:10.5px;color:var(--text3)}
+.sec{font:600 11px Inter;letter-spacing:.07em;text-transform:uppercase;color:var(--text3);margin:0 0 8px}
+.stamps{display:flex;gap:9px;margin-bottom:14px}
+.stamp{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;padding:11px 2px 8px;border-radius:14px;background:var(--raised);border:1px solid var(--line)}
+.stamp i{font-style:normal;font-size:9.5px;color:var(--text2);text-align:center;line-height:1.15}
+.stamp svg{padding:7px;width:34px;height:34px;border-radius:50%;border:2px solid currentColor}
+.s1{color:var(--mint)}.s2{color:var(--coral)}.s3{color:var(--indigo)}.stamp.off{color:var(--text3);opacity:.55}.stamp.off svg{border-style:dashed}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;gap:5px;align-items:center;padding:5px 10px;border-radius:99px;font-size:11.5px;font-weight:500;border:1px solid var(--line)}
+.c1{color:var(--indigo);background:color-mix(in srgb,var(--indigo) 13%,transparent)}.c2{color:var(--coral);background:color-mix(in srgb,var(--coral) 13%,transparent)}.c3{color:var(--mint);background:color-mix(in srgb,var(--mint) 13%,transparent)}
+.nav{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;align-items:center;gap:9px}
+.nb{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--raised) 86%,transparent);border:1px solid var(--line-2);color:var(--text2);backdrop-filter:blur(14px)}
+.nb.big{width:54px;height:54px}.nb.on{background:var(--indigo);border-color:transparent;color:var(--on)}
+.sorts{display:flex;gap:6px;margin-bottom:12px}
+.sort{padding:6px 11px;border-radius:99px;font-size:11.5px;font-weight:500;border:1px solid var(--line-2);color:var(--text2)}.sort.on{background:var(--text);color:var(--ground);border-color:transparent}
+.ecard{position:relative;height:196px;border-radius:20px;overflow:hidden;margin-bottom:12px;color:#fff}
+.ecard img{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);object-fit:cover;filter:blur(9px) saturate(1.15)}
+.eblur{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,15,26,.25),rgba(11,15,26,.82))}
+.ebody{position:absolute;inset:0;padding:14px;display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
+h5{font:700 17px/1.15 'Space Grotesk';margin:2px 0 4px;letter-spacing:-.01em}
+.row{display:flex;gap:7px;align-items:center;font-size:12px;color:rgba(255,255,255,.86)}.row em{font-style:normal;color:#FFB59F;margin-left:4px}
+.efoot{display:flex;justify-content:space-between;align-items:center;margin-top:7px}
+.tag{font-size:11px;font-weight:600;padding:4px 9px;border-radius:99px;background:rgba(255,255,255,.16)}
+.kicker{display:flex;gap:6px;align-items:center;font:600 10.5px Inter;letter-spacing:.07em;text-transform:uppercase;color:rgba(255,255,255,.82)}
+.dot{width:7px;height:7px;border-radius:50%}.dot.coral{background:#FF8466}.dot.indigo{background:#8083F7}.dot.mint{background:#35D9BA}
+.btn{display:inline-flex;gap:7px;align-items:center;justify-content:center;padding:12px 16px;border-radius:99px;font-weight:600;font-size:14px;flex:1}
+.btn.sm{flex:none;padding:7px 15px;font-size:12px}
+.btn.primary{background:#8083F7;color:#0B0F1A}.btn.ghost{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);color:#fff;backdrop-filter:blur(12px)}
+.feed{color:#fff}.feed .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,15,26,.62) 0,rgba(11,15,26,.05) 34%,rgba(11,15,26,.2) 52%,rgba(11,15,26,.9) 100%)}
+.story{position:absolute;top:12px;left:14px;right:14px;display:flex;gap:4px}.story i{flex:1;height:3px;border-radius:9px;background:rgba(255,255,255,.28);overflow:hidden}
+.story i[style]{background:#fff}.story .live b{display:block;height:100%;width:55%;background:linear-gradient(90deg,#FF8466,#8083F7,#35D9BA)}
+.feedtop{position:absolute;top:28px;left:16px;right:14px;display:flex;justify-content:space-between;gap:10px}
+h3{font:700 25px/1.05 'Space Grotesk';margin:5px 0 8px;letter-spacing:-.02em}
+.by{display:flex;gap:7px;align-items:center;font-size:12.5px;font-weight:500}.by .av{width:24px;height:24px}
+.rate{display:inline-flex;gap:3px;align-items:center;color:#FFD08A;margin-left:2px}
+.timer{position:relative;width:46px;height:46px;flex:none}.timer span{position:absolute;inset:0;display:grid;place-items:center}
+.feedbottom{position:absolute;left:14px;right:14px;bottom:78px;display:flex;flex-direction:column;gap:7px}
+.why{align-self:flex-start;display:inline-flex;gap:6px;align-items:center;padding:5px 11px 5px 9px;border-radius:99px;font-size:11.5px;font-weight:500;background:rgba(255,132,102,.22);border:1px solid rgba(255,132,102,.5);backdrop-filter:blur(10px)}
+.why.mint{background:rgba(53,217,186,.18);border-color:rgba(53,217,186,.45)}
+.glass{padding:11px 13px;border-radius:18px;background:rgba(11,15,26,.46);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(16px);display:flex;flex-direction:column;gap:6px}
+.cta{display:flex;gap:9px}.song{display:flex;gap:6px;align-items:center;font-size:11px;color:rgba(255,255,255,.72);justify-content:center}
+.feed .nb{background:rgba(11,15,26,.5);border-color:rgba(255,255,255,.2);color:#fff}.feed .nb.on{background:#fff;color:#0B0F1A}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;flex:1;min-width:260px;align-content:start;align-items:start}
+.note{background:#111627;border:1px solid rgba(255,255,255,.07);border-radius:16px;padding:14px}.note b{display:block;font:700 14px 'Space Grotesk';margin-bottom:4px}.note span{color:#9AA2BA;font-size:12.5px}
+.icons{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;color:#E8EAF2}
+</style></head><body><div class="wrap">
+<h1>The Third Space: identity proposal</h1>
+<p class="lede">The logo is three rings and the space they share. Everything below is built from that: three hues, one per ring; the shared space as the place where progress, timers and levels are drawn; and one icon family on the navigation's own grid. The feed is the same in both directions. They differ in what the rest of the app looks like.</p>
+
+<section class="shared"><header><div class="dn"><svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true">
+  <defs><clipPath id="sha"><circle cx="50" cy="41.1" r="20"/></clipPath>
+  <clipPath id="shb" clip-path="url(#sha)"><circle cx="40.5606" cy="57.45" r="20"/></clipPath></defs>
+  <circle cx="59.4394" cy="57.45" r="20" fill="#8083F7" clip-path="url(#shb)"/>
+  <circle cx="50" cy="41.1" r="20" fill="none" stroke="#F4F5F9" stroke-width="4.5"/><circle cx="40.5606" cy="57.45" r="20" fill="none" stroke="#F4F5F9" stroke-width="4.5"/><circle cx="59.4394" cy="57.45" r="20" fill="none" stroke="#F4F5F9" stroke-width="4.5"/>
+</svg><div><h2>Shared by both: the feed</h2><p>Six seconds per activity, shown as the bar at the top and the ring around the sound control. The chips say why this one is here.</p></div></div></header>
+<div class="phones"><div class="phone feed">
+  <img class="bg" src="https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=640&h=900&fit=crop&auto=format&q=70" alt="">
+  <div class="scrim"></div>
+  <div class="story"><i style="width:100%"></i><i class="live"><b></b></i><i></i><i></i></div>
+  <div class="feedtop">
+    <div>
+      <div class="kicker"><span class="dot coral"></span>Food and drink</div>
+      <h3>Rooftop supper club</h3>
+      <div class="by"><span class="av a1">AR</span>Alex Rivera <span class="rate"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 4 2.400 5 5.400.700-4 3.800 1 5.400L12 16.300 7.200 18.900l1-5.400-4-3.800 5.400-.700z"/></svg> 4.8</span></div>
+    </div>
+    <div class="timer"><svg viewBox="0 0 100 100" width="46" height="46" style="transform:rotate(-90deg)" aria-hidden="true">
+  <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="0"/><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="-92.1533845053006"/><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="-184.3067690106012"/>
+  <circle cx="50" cy="50" r="44" fill="none" stroke="var(--coral)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 276.46015351590177" stroke-dashoffset="0"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--indigo)" stroke-width="5" stroke-linecap="round" stroke-dasharray="56.6496999284454 276.46015351590177" stroke-dashoffset="-92.1533845053006"/>
+</svg><span><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 9.500h3l4-3.500v12l-4-3.500h-3z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/></svg></span></div>
+  </div>
+  <div class="feedbottom">
+    <div class="why"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v2M12 18.500v2M3.500 12h2M18.500 12h2M6 6l1.400 1.400M16.600 16.600 18 18M18 6l-1.400 1.400M7.400 16.600 6 18"/></svg> Clear evening on Saturday</div>
+    <div class="why mint"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17.2" cy="9.5" r="2.3"/><path d="M16.8 14.7c2 .3 3.3 1.6 3.7 4.3"/></svg> Two people you have met are going</div>
+    <div class="glass">
+      <div class="row"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg> Sat 21 Nov, 19:30</div>
+      <div class="row"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg> Canal Saint-Martin, 12 min away</div>
+      <div class="row"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17.2" cy="9.5" r="2.3"/><path d="M16.8 14.7c2 .3 3.3 1.6 3.7 4.3"/></svg> 8 of 12 going <em>4 places left</em></div>
+    </div>
+    <div class="cta"><span class="btn ghost"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg> Save</span><span class="btn primary"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg> Join</span></div>
+    <div class="song"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.500V6l10-2v11.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/></svg> Bolly Baby, Chenard Walcker</div>
+  </div>
+  <div class="nav">
+  <span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg></span><span class="nb on big"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4.3a2.5 2.5 0 0 1-1-2.2z"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg></span>
+</div>
+</div>
+<div class="notes">
+  <div class="note"><b>Three hues, three jobs</b><span>Coral is people and warmth: hosts, streaks, places running out. Indigo is the shared space: the primary action, your level. Mint is go: joined, confirmed, nearby, good weather.</span></div>
+  <div class="note"><b>The ring</b><span>One shape for everything that fills up: the six-second timer, your level around your avatar, the loader. Three arcs, one per hue.</span></div>
+  <div class="note"><b>Type</b><span>Space Grotesk for titles and numbers, Inter for reading. Sentence case everywhere.</span></div>
+  <div class="note"><b>One icon family</b><span>24 grid, 2.5 stroke, round caps: the navigation's own style, replacing both the emoji and the second icon set.</span>
+    <div class="icons"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4.3a2.5 2.5 0 0 1-1-2.2z"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17.2" cy="9.5" r="2.3"/><path d="M16.8 14.7c2 .3 3.3 1.6 3.7 4.3"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c.6 3.2-3.6 5-3.6 9.2a3.6 3.6 0 0 0 7.2 0c0-1.400-.7-2.300-.7-2.300 1.900 1.200 2.800 3 2.800 4.900a5.700 5.700 0 0 1-11.400 0C6.300 9.800 11 8 12 3z"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v2M12 18.500v2M3.500 12h2M18.500 12h2M6 6l1.400 1.400M16.600 16.600 18 18M18 6l-1.400 1.400M7.400 16.600 6 18"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 9.500h3l4-3.500v12l-4-3.500h-3z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 4 2.400 5 5.400.700-4 3.800 1 5.400L12 16.300 7.200 18.900l1-5.400-4-3.800 5.400-.700z"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14M7 19l-3-3M7 19l3-3M17 19V5M17 5l-3 3M17 5l3 3"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.500V6l10-2v11.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.500v6a2.500 2.500 0 0 0 5 0v-6M9.500 3.500V20.500M17 20.500v-17c-2 1-3 3.500-3 6.500s1 4 3 4"/></svg><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 19.500 9 9l3.500 6 2.500-3.500 5.500 8z"/><circle cx="17" cy="6" r="1.800"/></svg></div></div>
+</div></div></section>
+
+<section class="dir night">
+  <header><div class="dn"><svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true">
+  <defs><clipPath id="nighta"><circle cx="50" cy="41.1" r="20"/></clipPath>
+  <clipPath id="nightb" clip-path="url(#nighta)"><circle cx="40.5606" cy="57.45" r="20"/></clipPath></defs>
+  <circle cx="59.4394" cy="57.45" r="20" fill="var(--indigo)" clip-path="url(#nightb)"/>
+  <circle cx="50" cy="41.1" r="20" fill="none" stroke="var(--text)" stroke-width="4.5"/><circle cx="40.5606" cy="57.45" r="20" fill="none" stroke="var(--text)" stroke-width="4.5"/><circle cx="59.4394" cy="57.45" r="20" fill="none" stroke="var(--text)" stroke-width="4.5"/>
+</svg><div><h2>Direction A: Dusk</h2><p>Dark from the first screen to the last. Sign-in, forms and profile live in the same night as the feed, on raised glass surfaces.</p></div></div>
+  <div class="sw"><i style="background:var(--ground)"></i><i style="background:var(--raised)"></i><i style="background:var(--coral)"></i><i style="background:var(--indigo)"></i><i style="background:var(--mint)"></i><i style="background:var(--text)"></i></div></header>
+  <div class="phones"><div class="phone page">
+  <div class="phead"><h4>Profile</h4><span class="ib"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4.3a2.5 2.5 0 0 1-1-2.2z"/></svg></span></div>
+  <div class="hero">
+    <div class="lvl"><svg viewBox="0 0 100 100" width="92" height="92" style="transform:rotate(-90deg)" aria-hidden="true">
+  <circle cx="50" cy="50" r="44" fill="none" stroke="var(--line-2)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="0"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--line-2)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="-92.1533845053006"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--line-2)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="-184.3067690106012"/>
+  <circle cx="50" cy="50" r="44" fill="none" stroke="var(--coral)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 276.46015351590177" stroke-dashoffset="0"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--indigo)" stroke-width="5" stroke-linecap="round" stroke-dasharray="74.9519106745585 276.46015351590177" stroke-dashoffset="-92.1533845053006"/>
+</svg><span class="av a1 xl">AR</span></div>
+    <div>
+      <div class="name">Alex Rivera</div>
+      <div class="lvlname">Regular <span>5 more to Local</span></div>
+      <div class="streak"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c.6 3.2-3.6 5-3.6 9.2a3.6 3.6 0 0 0 7.2 0c0-1.400-.7-2.300-.7-2.300 1.900 1.200 2.800 3 2.800 4.900a5.700 5.700 0 0 1-11.400 0C6.300 9.800 11 8 12 3z"/></svg> 4 weeks running</div>
+    </div>
+  </div>
+  <div class="stats">
+    <div><b>14</b><span>Been to</span></div><div><b>3</b><span>Coming up</span></div><div><b>2</b><span>Hosted</span></div><div><b>4.8</b><span>Rating</span></div>
+  </div>
+  <div class="sec">Stamps</div>
+  <div class="stamps">
+    <span class="stamp s1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg><i>First one</i></span>
+    <span class="stamp s2"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.500v6a2.500 2.500 0 0 0 5 0v-6M9.500 3.500V20.500M17 20.500v-17c-2 1-3 3.500-3 6.500s1 4 3 4"/></svg><i>Table of ten</i></span>
+    <span class="stamp s3"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 19.500 9 9l3.500 6 2.500-3.500 5.500 8z"/><circle cx="17" cy="6" r="1.800"/></svg><i>Out of town</i></span>
+    <span class="stamp off"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.500V6l10-2v11.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/></svg><i>Front row</i></span>
+  </div>
+  <div class="sec">What people say</div>
+  <div class="chips"><span class="chip c1"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg> Super organized, 6</span><span class="chip c2"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg> Very welcoming, 4</span><span class="chip c3"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v2M12 18.500v2M3.500 12h2M18.500 12h2M6 6l1.400 1.400M16.600 16.600 18 18M18 6l-1.400 1.400M7.400 16.600 6 18"/></svg> Positive energy, 3</span></div>
+  <div class="nav">
+  <span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg></span><span class="nb  big"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4.3a2.5 2.5 0 0 1-1-2.2z"/></svg></span><span class="nb on "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg></span>
+</div>
+</div><div class="phone page">
+  <div class="phead"><h4>Near you</h4><span class="ib"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14M7 19l-3-3M7 19l3-3M17 19V5M17 5l-3 3M17 5l3 3"/></svg></span></div>
+  <div class="sorts"><span class="sort on">Soonest</span><span class="sort">Nearest</span><span class="sort">Price</span><span class="sort">Popular</span></div>
+  <div class="ecard">
+  <img src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=600&h=300&fit=crop&auto=format&q=70" alt=""><div class="eblur"></div>
+  <div class="ebody">
+    <div class="kicker"><span class="dot indigo"></span>Music</div>
+    <h5>Vinyl night at the canal</h5>
+    <div class="row"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg> Tonight, 21:00</div>
+    <div class="row"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg> 6 min away</div>
+    <div class="efoot"><span class="tag">3 places left</span><span class="btn sm primary">Join</span></div>
+  </div>
+</div>
+  <div class="ecard">
+  <img src="https://images.unsplash.com/photo-1551632811-561732d1e306?w=600&h=300&fit=crop&auto=format&q=70" alt=""><div class="eblur"></div>
+  <div class="ebody">
+    <div class="kicker"><span class="dot mint"></span>Outdoor</div>
+    <h5>Sunday walk, Fontainebleau</h5>
+    <div class="row"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg> Sun 22 Nov, 09:00</div>
+    <div class="row"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg> 58 min away</div>
+    <div class="efoot"><span class="tag">Free</span><span class="btn sm primary">Join</span></div>
+  </div>
+</div>
+  <div class="nav">
+  <span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg></span><span class="nb on big"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4.3a2.5 2.5 0 0 1-1-2.2z"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg></span>
+</div>
+</div></div>
+</section>
+<section class="dir day">
+  <header><div class="dn"><svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true">
+  <defs><clipPath id="daya"><circle cx="50" cy="41.1" r="20"/></clipPath>
+  <clipPath id="dayb" clip-path="url(#daya)"><circle cx="40.5606" cy="57.45" r="20"/></clipPath></defs>
+  <circle cx="59.4394" cy="57.45" r="20" fill="var(--indigo)" clip-path="url(#dayb)"/>
+  <circle cx="50" cy="41.1" r="20" fill="none" stroke="var(--text)" stroke-width="4.5"/><circle cx="40.5606" cy="57.45" r="20" fill="none" stroke="var(--text)" stroke-width="4.5"/><circle cx="59.4394" cy="57.45" r="20" fill="none" stroke="var(--text)" stroke-width="4.5"/>
+</svg><div><h2>Direction B: Daylight</h2><p>The feed stays dark and immersive; everything you read or fill in sits on warm paper. Same hues, same shapes.</p></div></div>
+  <div class="sw"><i style="background:var(--ground)"></i><i style="background:var(--raised)"></i><i style="background:var(--coral)"></i><i style="background:var(--indigo)"></i><i style="background:var(--mint)"></i><i style="background:var(--text)"></i></div></header>
+  <div class="phones"><div class="phone page">
+  <div class="phead"><h4>Profile</h4><span class="ib"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4.3a2.5 2.5 0 0 1-1-2.2z"/></svg></span></div>
+  <div class="hero">
+    <div class="lvl"><svg viewBox="0 0 100 100" width="92" height="92" style="transform:rotate(-90deg)" aria-hidden="true">
+  <circle cx="50" cy="50" r="44" fill="none" stroke="var(--line-2)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="0"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--line-2)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="-92.1533845053006"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--line-2)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 189.30676901060116" stroke-dashoffset="-184.3067690106012"/>
+  <circle cx="50" cy="50" r="44" fill="none" stroke="var(--coral)" stroke-width="5" stroke-linecap="round" stroke-dasharray="87.1533845053006 276.46015351590177" stroke-dashoffset="0"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--indigo)" stroke-width="5" stroke-linecap="round" stroke-dasharray="74.9519106745585 276.46015351590177" stroke-dashoffset="-92.1533845053006"/>
+</svg><span class="av a1 xl">AR</span></div>
+    <div>
+      <div class="name">Alex Rivera</div>
+      <div class="lvlname">Regular <span>5 more to Local</span></div>
+      <div class="streak"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c.6 3.2-3.6 5-3.6 9.2a3.6 3.6 0 0 0 7.2 0c0-1.400-.7-2.300-.7-2.300 1.900 1.200 2.800 3 2.800 4.900a5.700 5.700 0 0 1-11.400 0C6.300 9.800 11 8 12 3z"/></svg> 4 weeks running</div>
+    </div>
+  </div>
+  <div class="stats">
+    <div><b>14</b><span>Been to</span></div><div><b>3</b><span>Coming up</span></div><div><b>2</b><span>Hosted</span></div><div><b>4.8</b><span>Rating</span></div>
+  </div>
+  <div class="sec">Stamps</div>
+  <div class="stamps">
+    <span class="stamp s1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg><i>First one</i></span>
+    <span class="stamp s2"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.500v6a2.500 2.500 0 0 0 5 0v-6M9.500 3.500V20.500M17 20.500v-17c-2 1-3 3.500-3 6.500s1 4 3 4"/></svg><i>Table of ten</i></span>
+    <span class="stamp s3"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 19.500 9 9l3.500 6 2.500-3.500 5.500 8z"/><circle cx="17" cy="6" r="1.800"/></svg><i>Out of town</i></span>
+    <span class="stamp off"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.500V6l10-2v11.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/></svg><i>Front row</i></span>
+  </div>
+  <div class="sec">What people say</div>
+  <div class="chips"><span class="chip c1"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg> Super organized, 6</span><span class="chip c2"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg> Very welcoming, 4</span><span class="chip c3"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v2M12 18.500v2M3.500 12h2M18.500 12h2M6 6l1.400 1.400M16.600 16.600 18 18M18 6l-1.400 1.400M7.400 16.600 6 18"/></svg> Positive energy, 3</span></div>
+  <div class="nav">
+  <span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg></span><span class="nb  big"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4.3a2.5 2.5 0 0 1-1-2.2z"/></svg></span><span class="nb on "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg></span>
+</div>
+</div><div class="phone page">
+  <div class="phead"><h4>Near you</h4><span class="ib"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14M7 19l-3-3M7 19l3-3M17 19V5M17 5l-3 3M17 5l3 3"/></svg></span></div>
+  <div class="sorts"><span class="sort on">Soonest</span><span class="sort">Nearest</span><span class="sort">Price</span><span class="sort">Popular</span></div>
+  <div class="ecard">
+  <img src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=600&h=300&fit=crop&auto=format&q=70" alt=""><div class="eblur"></div>
+  <div class="ebody">
+    <div class="kicker"><span class="dot indigo"></span>Music</div>
+    <h5>Vinyl night at the canal</h5>
+    <div class="row"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg> Tonight, 21:00</div>
+    <div class="row"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg> 6 min away</div>
+    <div class="efoot"><span class="tag">3 places left</span><span class="btn sm primary">Join</span></div>
+  </div>
+</div>
+  <div class="ecard">
+  <img src="https://images.unsplash.com/photo-1551632811-561732d1e306?w=600&h=300&fit=crop&auto=format&q=70" alt=""><div class="eblur"></div>
+  <div class="ebody">
+    <div class="kicker"><span class="dot mint"></span>Outdoor</div>
+    <h5>Sunday walk, Fontainebleau</h5>
+    <div class="row"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg> Sun 22 Nov, 09:00</div>
+    <div class="row"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg> 58 min away</div>
+    <div class="efoot"><span class="tag">Free</span><span class="btn sm primary">Join</span></div>
+  </div>
+</div>
+  <div class="nav">
+  <span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg></span><span class="nb on big"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4.3a2.5 2.5 0 0 1-1-2.2z"/></svg></span><span class="nb  "><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg></span>
+</div>
+</div></div>
+</section>
+</div></body></html>
