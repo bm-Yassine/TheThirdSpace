@@ -1,5 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getAdminDb, getStripe, requireUid } from './_lib';
+import { CURRENCY, toMinorUnits } from '../lib/money';
+import { trustedOrigin } from '../lib/trustedOrigin';
 
 /**
  * Creates a Stripe Checkout Session for joining a paid event.
@@ -36,10 +38,10 @@ export default async function handler(request: VercelRequest, response: VercelRe
       return response.status(400).json({ error: 'You cannot pay to join your own event' });
     }
 
-    const origin =
-      (typeof returnUrl === 'string' && returnUrl) ||
-      request.headers.origin ||
-      `https://${request.headers.host}`;
+    // Where Stripe sends the buyer afterwards. A caller-supplied address is
+    // only honoured when it is one of ours: otherwise a crafted link could
+    // walk someone through a real payment and land them on another site.
+    const origin = trustedOrigin(returnUrl, request.headers.origin, request.headers.host);
 
     const stripe = getStripe();
     const session = await stripe.checkout.sessions.create({
@@ -48,8 +50,8 @@ export default async function handler(request: VercelRequest, response: VercelRe
         {
           quantity: 1,
           price_data: {
-            currency: 'usd',
-            unit_amount: Math.round(amount * 100),
+            currency: CURRENCY,
+            unit_amount: toMinorUnits(amount),
             product_data: {
               name: event.title || 'Event ticket',
               description: event.location ? `at ${event.location}` : undefined,

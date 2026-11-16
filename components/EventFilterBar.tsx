@@ -26,8 +26,8 @@ import type { Event } from '../lib/types';
 const PRICE_OPTIONS: { value: PriceBand; label: string }[] = [
   { value: 'any', label: 'Any price' },
   { value: 'free', label: 'Free' },
-  { value: 'under15', label: 'Under $15' },
-  { value: 'under50', label: 'Under $50' },
+  { value: 'under15', label: 'Under €15' },
+  { value: 'under50', label: 'Under €50' },
 ];
 
 const DATE_OPTIONS: { value: DateBand; label: string }[] = [

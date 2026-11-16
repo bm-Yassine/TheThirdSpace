@@ -15,6 +15,7 @@ import { isStripeConfigured, runDemoPayment, startCheckout } from '../lib/paymen
 import { formatEventDate, formatEventTime } from '../lib/eventTime';
 import { invalidateEventFeedCache } from '../lib/eventFeed';
 import { showAlert } from '../lib/alert';
+import { formatTotal } from '../lib/money';
 
 export default function PaymentScreen() {
   const params = useLocalSearchParams();
@@ -50,13 +51,7 @@ export default function PaymentScreen() {
   // param could be tampered with, and the server re-checks it regardless.
   const amount = Number(event?.cost || 0);
 
-  const amountLabel = useMemo(() => {
-    try {
-      return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
-    } catch {
-      return `$${amount.toFixed(2)}`;
-    }
-  }, [amount]);
+  const amountLabel = useMemo(() => formatTotal(amount), [amount]);
 
   const onPay = async () => {
     if (!eventId || amount <= 0) {

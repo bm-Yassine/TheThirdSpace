@@ -79,7 +79,7 @@ export type Event = {
   minAttendees?: number;
   maxAttendees?: number;
   tags?: string[];
-  cost?: number; // in your default currency (e.g., USD)
+  cost?: number; // euros; see lib/money
   music?: EventMusic;
   media?: EventMedia[];
   requiresApproval?: boolean;

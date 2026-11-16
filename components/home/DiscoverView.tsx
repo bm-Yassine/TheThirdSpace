@@ -41,6 +41,7 @@ import { glassAccent, glassSurface } from '../Glass';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showAlert } from '../../lib/alert';
+import { formatPrice } from '../../lib/money';
 
 interface DiscoverViewProps {
   currentIndex: number;
@@ -587,7 +588,7 @@ export default function DiscoverView({ currentIndex, setCurrentIndex, viewMode, 
                       {event.attendees}/{event.maxAttendees} people
                     </Text>
                     {(event.cost ?? 0) > 0 && (
-                      <Text style={styles.costText}>${event.cost}</Text>
+                      <Text style={styles.costText}>{formatPrice(event.cost)}</Text>
                     )}
                   </View>
 

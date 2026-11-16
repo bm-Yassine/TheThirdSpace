@@ -18,6 +18,7 @@ import { Event } from '../lib/types';
 import FloatingNavigation from '../components/FloatingNavigation';
 import { preloadEventFeed } from '../lib/eventFeed';
 import { showAlert } from '../lib/alert';
+import { formatPrice } from '../lib/money';
 
 export default function FavoritesScreen() {
   const { user, initializing } = useAuth();
@@ -144,7 +145,7 @@ export default function FavoritesScreen() {
           ))}
         </View>
         {item.cost && item.cost > 0 ? (
-          <Text style={styles.cost}>${item.cost}</Text>
+          <Text style={styles.cost}>{formatPrice(item.cost)}</Text>
         ) : (
           <Text style={styles.free}>Free</Text>
         )}

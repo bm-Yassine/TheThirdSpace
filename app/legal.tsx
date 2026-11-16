@@ -11,7 +11,7 @@ import { router, useLocalSearchParams } from 'expo-router';
  * a lawyer — see the note at the top of the file in the repository README.
  */
 
-const LAST_UPDATED = '2 November 2026';
+const LAST_UPDATED = '16 November 2026';
 const CONTACT = 'dev.be.yassine@gmail.com';
 
 type Section = { heading: string; body: string[] };
@@ -100,8 +100,10 @@ const TERMS: Section[] = [
   {
     heading: 'Payments',
     body: [
-      'Paid events are processed by Stripe. Your place is held as pending until payment completes.',
-      'Refunds are between you and the organizer. We do not currently process refunds automatically.',
+      'Prices are in euros. Card payments are processed by Stripe; card details are entered on Stripe\u2019s page and never reach this app.',
+      'When you pay to join an activity, The Third Space collects the payment and passes it on to the organizer. Your place is held as pending until payment completes.',
+      'If an organizer cancels a paid activity, you are refunded in full. Refunds are made by hand rather than instantly, to the card you paid with; write to the contact address if one has not arrived within a week.',
+      'If you leave a paid activity yourself, a refund is at the organizer\u2019s discretion.',
     ],
   },
   {

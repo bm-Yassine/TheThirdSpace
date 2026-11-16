@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+# Signed-in screens have nothing for a crawler and no stable content.
+Disallow: /profile
+Disallow: /chats
+Disallow: /notifications
+Disallow: /favorites
+Disallow: /create
+Disallow: /manage_event
+Disallow: /payment
+Disallow: /post_event_rating
+Disallow: /onboarding
+Disallow: /api/
+
+Sitemap: https://thethirdspaceapp.com/sitemap.xml

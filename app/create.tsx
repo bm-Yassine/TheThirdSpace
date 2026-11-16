@@ -34,6 +34,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Play } from 'lucide-react-native';
 import type { Event, EventMedia, EventMusic } from '../lib/types';
 import { showAlert } from '../lib/alert';
+import { MIN_CHARGE, formatTotal, parsePrice } from '../lib/money';
 import CoverPicker from '../components/CoverPicker';
 import {
   COVERS,
@@ -469,9 +470,22 @@ export default function CreateEventScreen() {
       return;
     }
 
+    // An unreadable price is an error, not a free event: a host who typed
+    // "12 euro each" would otherwise publish a paid evening for nothing.
+    const price = parsePrice(formData.cost);
+    if (!price.ok) {
+      showAlert(
+        'Check the price',
+        price.reason === 'too-small'
+          ? `The lowest price that can be charged is ${formatTotal(MIN_CHARGE)}. Leave it empty for a free activity.`
+          : 'Enter a number like 12 or 12.50, or leave it empty for a free activity.'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const parsedCost = formData.cost ? parseFloat(formData.cost.replace('$', '')) || 0 : 0;
+      const parsedCost = price.amount;
       const maxAttendees = parseInt(formData.maxPeople) || undefined;
       const minAttendees = parseInt(formData.minPeople) || undefined;
       // Upload the soundtrack if a local file was picked.
@@ -848,14 +862,19 @@ export default function CreateEventScreen() {
 
         {/* Cost */}
         <View style={styles.formCard}>
-          <Text style={styles.label}>Cost</Text>
+          <Text style={styles.label}>Price per person</Text>
           <TextInput
             style={styles.input}
             value={formData.cost}
             onChangeText={(value) => handleInputChange('cost', value)}
-            placeholder="Free or enter amount (e.g., $25)"
+            placeholder="Free, or an amount in euros like 12"
             placeholderTextColor="#999"
+            keyboardType="decimal-pad"
           />
+          <Text style={styles.helperText}>
+            Paid places are charged by card when someone joins. The Third Space collects the
+            payment and passes it on to you.
+          </Text>
         </View>
 
         {/* Description */}

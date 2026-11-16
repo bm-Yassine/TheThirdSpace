@@ -44,6 +44,7 @@ import { shareEvent } from '../lib/share';
 import { showAlert } from '../lib/alert';
 import EventMediaBackground from '../components/EventMediaBackground';
 import EventAudioPlayer from '../components/EventAudioPlayer';
+import { formatPrice } from '../lib/money';
 
 export default function ActivityDetailScreen() {
   const params = useLocalSearchParams();
@@ -139,13 +140,6 @@ export default function ActivityDetailScreen() {
     return Math.max(Number(event.maxAttendees) - Number(event.attendees || 0), 0);
   }, [event]);
 
-  const formatCurrency = (amount: number) => {
-    try {
-      return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
-    } catch {
-      return `$${amount.toFixed(2)}`;
-    }
-  };
 
   const requireLogin = () => {
     showAlert('Sign in required', 'Please sign in to interact with events.', [
@@ -269,14 +263,14 @@ export default function ActivityDetailScreen() {
     if (isCancelled) return commitment ? 'Remove from my list' : 'Event cancelled';
     if (ended) return 'This event has ended';
     if (commitment?.paymentStatus === 'pending' && Number(event.cost) > 0) {
-      return `Complete Payment · ${formatCurrency(Number(event.cost))}`;
+      return `Complete payment · ${formatPrice(event.cost)}`;
     }
     if (commitment) {
       if (commitment.status === 'confirmed') return 'Leave Event';
       if (commitment.status === 'waitlisted') return 'Leave Waitlist';
       return 'Withdraw Request';
     }
-    if (Number(event.cost) > 0) return `Join · ${formatCurrency(Number(event.cost))}`;
+    if (Number(event.cost) > 0) return `Join · ${formatPrice(event.cost)}`;
     if (spotsLeft === 0) return 'Join Waitlist';
     if (event.requiresApproval) return 'Request to Join';
     return 'Join Event';

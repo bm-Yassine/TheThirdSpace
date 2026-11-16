@@ -63,7 +63,6 @@ export default function RootLayout() {
                 name="post_event_rating"
                 options={{ presentation: 'modal', headerShown: false }}
               />
-              <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
             </Stack>
           </ThemeProvider>
           <StatusBar style="auto" />
