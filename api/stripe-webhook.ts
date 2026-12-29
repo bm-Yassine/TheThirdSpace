@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminDb, getStripe } from './_lib';
-import { settlePayment } from './_participation';
+import { getAdminDb, getStripe, paymentFrom } from './_lib';
+import { recordPayment } from './_participation';
 
 /**
  * Stripe webhook. This is the authoritative confirmation of payment —
@@ -45,30 +45,8 @@ export default async function handler(request: VercelRequest, response: VercelRe
       event.type === 'checkout.session.completed' ||
       event.type === 'checkout.session.async_payment_succeeded'
     ) {
-      const session = event.data.object as any;
-      const eventId = session.metadata?.eventId;
-      const uid = session.metadata?.uid;
-
-      // Some payment methods complete the checkout before the money arrives.
-      if (eventId && uid && session.payment_status === 'paid') {
-        const db = getAdminDb();
-        await db.collection('payments').doc(session.id).set(
-          {
-            id: session.id,
-            eventId,
-            payerUid: uid,
-            amount: (session.amount_total || 0) / 100,
-            currency: session.currency,
-            method: 'stripe',
-            status: 'completed',
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-          { merge: true }
-        );
-
-        await settlePayment(db, eventId, uid);
-      }
+      const payment = paymentFrom(event.data.object);
+      if (payment) await recordPayment(getAdminDb(), payment);
     }
 
     return response.status(200).json({ received: true });

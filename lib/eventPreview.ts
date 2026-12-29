@@ -68,11 +68,13 @@ const formatWhen = (startsAt?: string): string => {
   return `${say({ weekday: 'long', day: 'numeric', month: 'long' })} at ${say({ hour: '2-digit', minute: '2-digit' })}`;
 };
 
+/** "Sunday 8 November at 19:00, Canal Saint-Martin", as anyone in Paris would read it. */
+export const whenAndWhere = (event: PreviewEvent): string =>
+  [formatWhen(event.startsAt), event.location?.trim()].filter(Boolean).join(', ');
+
 /** "Sunday 8 November at 19:00, Canal Saint-Martin. Bring a picnic." */
 export const previewDescription = (event: PreviewEvent): string => {
-  const when = formatWhen(event.startsAt);
-  const where = event.location?.trim();
-  const lead = [when, where].filter(Boolean).join(', ');
+  const lead = whenAndWhere(event);
   const body = event.description?.trim();
 
   if (lead && body) return truncate(`${lead}. ${body}`, 200);

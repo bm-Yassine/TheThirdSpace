@@ -69,5 +69,6 @@ export const eraseAccount = async (db: Firestore, uid: string): Promise<void> =>
     const all = await user.collection(name).get();
     await Promise.all(all.docs.map((doc) => doc.ref.delete()));
   }
+  await db.collection('suspensions').doc(uid).delete();
   await user.delete();
 };

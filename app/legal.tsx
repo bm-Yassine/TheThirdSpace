@@ -62,7 +62,7 @@ const PRIVACY: Clause[] = [
   {
     heading: 'Emails',
     body: [
-      'We email you about activities you have a place at: the morning of, when a host answers, and if something changes. You can turn these off in your profile.',
+      'We email you about activities you have a place at: the morning of, when a host answers, if something changes, and how it went. We also email you when someone writes to you. You can turn these off in your profile, or from any of the emails.',
       'The weekly suggestions are sent only if you ask for them, and every one has a link that stops them.',
     ],
   },

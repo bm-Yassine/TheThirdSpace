@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 
 import { dataService } from '../Backend/firebase';
 import Icon from '../components/Icon';
@@ -13,6 +13,7 @@ import Screen, { Card } from '../components/ui/Screen';
 import Toggle from '../components/ui/Toggle';
 import { Color, Type } from '../constants/design';
 import { useAuth } from '../lib/auth';
+import { placeToReturnTo } from '../lib/comeBack';
 import { saveEmailChoices } from '../lib/emailChoices';
 import type { Personality } from '../lib/personality';
 import { useNearby } from '../lib/useNearby';
@@ -47,7 +48,7 @@ export default function OnboardingScreen() {
       // Not worth keeping anyone out over: it can all be set in the profile.
       console.warn('Could not save the answers:', error);
     }
-    router.replace('/home');
+    router.replace(placeToReturnTo() as Href);
   };
 
   const next = () => (step === STEPS - 1 ? finish() : setStep(step + 1));

@@ -6,7 +6,7 @@
  * existed is treated as unread only if the other person spoke last.
  */
 
-const millis = (value: any): number => {
+export const millis = (value: any): number => {
   if (!value) return 0;
   if (typeof value.toMillis === 'function') return value.toMillis();
   if (typeof value.seconds === 'number') return value.seconds * 1000;

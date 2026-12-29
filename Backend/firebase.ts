@@ -50,14 +50,11 @@ import { getStorage } from 'firebase/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isUnread } from '../lib/unread';
 import { DEMO_MODE, PAYMENTS_API_BASE_URL } from '../lib/config';
+import type { ModerationAction, ModerationQueue } from '../lib/moderation';
 import type { Personality } from '../lib/personality';
 import { demoService } from '../lib/demoService';
 import { withTimeout } from '../lib/async';
-import {
-  getEventStart,
-  hasEventEnded,
-  DEFAULT_EVENT_DURATION_MINUTES,
-} from '../lib/eventTime';
+import { DEFAULT_EVENT_DURATION_MINUTES, getEventStart, hasEventEnded, toMillis } from '../lib/eventTime';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from '../lib/types';
 import type { AppNotification } from '../lib/notificationCopy';
 import { normalizeStatus } from '../lib/participation';
@@ -318,7 +315,7 @@ const dateToMillis = (value: any) => {
 /** Fields of an activity that editing it must never touch; the rules refuse them. */
 const SERVER_OWNED = new Set([
   'id', 'createdBy', 'createdAt', 'attendees', 'pendingCount', 'waitlistCount', 'status',
-  'cancelledAt', 'cancellationReason',
+  'cancelledAt', 'cancellationReason', 'statusBefore', 'toldAbout',
 ]);
 
 /** Calls one of our own server functions as the signed-in person. */
@@ -632,6 +629,18 @@ const firestoreDataService = {
 
     await updateDoc(eventRef, next);
 
+    // The form sends every field, so look at what is really different: nobody
+    // wants a message about a corrected spelling.
+    const was = snapshot.data() as any;
+    const moved =
+      ('startsAt' in updates && toMillis(updates.startsAt) !== toMillis(was.startsAt)) ||
+      ('location' in updates && (updates.location || '') !== (was.location || ''));
+    if (moved) {
+      await callApi('/participation', { action: 'announce', eventId }).catch((error) =>
+        console.warn('Could not tell people about the change:', error)
+      );
+    }
+
     const before = Number((snapshot.data() as any).maxAttendees || 0);
     const after = Number(updates.maxAttendees ?? before);
     if (before > 0 && (after === 0 || after > before)) {
@@ -655,13 +664,6 @@ const firestoreDataService = {
   /** Puts a cancelled activity back on, with everyone's place intact. */
   async reopenEvent(eventId: string): Promise<{ notified: number }> {
     return callApi('/participation', { action: 'reopen', eventId });
-  },
-
-  async deleteEvent(eventId: string) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-
-    await deleteDoc(doc(db, 'events', eventId));
   },
 
   // User favorites
@@ -1150,6 +1152,11 @@ const firestoreDataService = {
     });
 
     return reportRef.id;
+  },
+
+  /** The moderation page: reads the queue, or acts on one thing and reads it again. */
+  async moderate(action: ModerationAction, id?: string): Promise<ModerationQueue> {
+    return callApi('/moderation', { action, id });
   },
 
   /** Blocks a user: they disappear from your feed and cannot message you. */

@@ -11,5 +11,11 @@
       "source": "/((?!api/|_expo/|assets/|favicon\\.ico|.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/daily",
+      "schedule": "0 7 * * *"
+    }
   ]
 }

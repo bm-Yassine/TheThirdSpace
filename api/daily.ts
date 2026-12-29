@@ -1,0 +1,50 @@
+import { timingSafeEqual } from 'node:crypto';
+
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+
+import { askForRatings, moderatorNote, remind, weeklyPicks } from './_daily';
+import { addressOf, emailIsSetUp, sendEmails, type Email } from './_email';
+import { getAdminDb, moderators } from './_lib';
+
+/**
+ * Runs once a day, set off by Vercel (see "crons" in vercel.json), which signs
+ * its request with CRON_SECRET. Nobody else can.
+ */
+const isVercel = (authorization?: string) => {
+  const expected = Buffer.from(`Bearer ${process.env.CRON_SECRET}`);
+  const given = Buffer.from(authorization ?? '');
+  return !!process.env.CRON_SECRET && expected.length === given.length && timingSafeEqual(expected, given);
+};
+
+export default async function handler(request: VercelRequest, response: VercelResponse) {
+  if (!isVercel(request.headers.authorization)) return response.status(401).json({ error: 'Not allowed' });
+
+  const db = getAdminDb();
+  const now = new Date();
+  const outbox: Email[] = [];
+  const done: Record<string, unknown> = {};
+
+  // One part failing must not cost people the others.
+  const part = async (name: string, run: () => Promise<unknown>) => {
+    try {
+      done[name] = await run();
+    } catch (error) {
+      console.error(`Daily job, ${name}:`, error);
+      done[name] = 'failed';
+    }
+  };
+  const collect = async (emails: Promise<Email[]>) => {
+    const found = await emails;
+    outbox.push(...found);
+    return found.length;
+  };
+
+  await part('reminders', () => remind(db, now, outbox));
+  await part('ratings', () => askForRatings(db, now, outbox));
+  await part('moderation', () => collect(moderatorNote(db, moderators())));
+  if (emailIsSetUp()) await part('weekly', () => collect(weeklyPicks(db, now, addressOf)));
+  await part('emailed', () => sendEmails(outbox));
+
+  const failed = Object.values(done).includes('failed');
+  return response.status(failed ? 500 : 200).json(done);
+}

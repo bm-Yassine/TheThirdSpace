@@ -7,19 +7,12 @@ import Button from './ui/Button';
 import { Choice } from './ui/Chip';
 import Field from './ui/Field';
 import Sheet from './ui/Sheet';
+import { REPORT_REASONS } from '../lib/moderation';
 
 /**
  * Reporting an activity or a person. Whoever is reported can never see who did
  * it, which the security rules enforce rather than this screen.
  */
-const REASONS = [
-  { id: 'harassment', label: 'Harassment or abuse' },
-  { id: 'unsafe', label: 'Unsafe or dangerous' },
-  { id: 'scam', label: 'Scam or misleading' },
-  { id: 'inappropriate', label: 'Inappropriate content' },
-  { id: 'spam', label: 'Spam' },
-  { id: 'other', label: 'Something else' },
-];
 
 export default function ReportDialog({
   visible,
@@ -78,7 +71,7 @@ export default function ReportDialog({
     <Sheet visible={visible} title={targetLabel ? `Report ${targetLabel}` : 'Report'} onClose={close}>
       <Text style={[Type.smallStrong, { color: Color.text }]}>What’s wrong?</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {REASONS.map((option) => (
+        {REPORT_REASONS.map((option) => (
           <Choice
             key={option.id}
             label={option.label}

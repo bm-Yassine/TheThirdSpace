@@ -1,7 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 import { getAdminDb, requireUid, sendError } from './_lib';
-import { notify } from './_notify';
+import { notify, type Notice } from './_notify';
+import { millis } from '../lib/unread';
 import { Refusal } from './_participation';
 
 /**
@@ -37,8 +38,14 @@ export default async function handler(request: VercelRequest, response: VercelRe
     // Not said aloud: someone who has been blocked is never told so.
     if (blocked.exists) return response.status(200).json({ told: true });
 
+    // One email per silence: more follow only once they have opened it.
+    const read = millis(conversation.readAt?.[other]);
+    const emailed = millis(conversation.emailedAt?.[other]);
+    const email = !emailed || emailed < read;
+    if (email) await snapshot.ref.update({ [`emailedAt.${other}`]: new Date() });
+
     const text: string = conversation.lastMessage;
-    await notify(db, other, {
+    const notice: Notice = {
       kind: 'new_message',
       context: {
         personName: conversation.participantProfiles?.[uid]?.displayName,
@@ -47,7 +54,8 @@ export default async function handler(request: VercelRequest, response: VercelRe
       },
       route: '/chats',
       params: { conversationId },
-    });
+    };
+    await notify(db, other, notice, undefined, { email });
     return response.status(200).json({ told: true });
   } catch (error) {
     return sendError(response, error, 'notify-message');

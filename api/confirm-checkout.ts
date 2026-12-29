@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminDb, getStripe, requireUid, sendError } from './_lib';
-import { settlePayment } from './_participation';
+import { getAdminDb, getStripe, paymentFrom, requireUid, sendError } from './_lib';
+import { recordPayment } from './_participation';
 
 /**
  * Confirms a Checkout Session on return from Stripe.
@@ -9,7 +9,7 @@ import { settlePayment } from './_participation';
  * is redirected back. This lets the app settle immediately by asking Stripe
  * directly whether the session is paid. It is safe because it verifies the
  * session with Stripe and checks the session belongs to the calling user;
- * settlePayment is idempotent, so racing the webhook is harmless.
+ * recordPayment is idempotent, so racing the webhook is harmless.
  */
 export default async function handler(request: VercelRequest, response: VercelResponse) {
   if (request.method !== 'POST') {
@@ -32,10 +32,10 @@ export default async function handler(request: VercelRequest, response: VercelRe
       return response.status(200).json({ paid: false, status: session.payment_status });
     }
 
-    const eventId = session.metadata?.eventId;
-    if (eventId) await settlePayment(getAdminDb(), eventId, uid);
+    const payment = paymentFrom(session);
+    if (payment) await recordPayment(getAdminDb(), payment);
 
-    return response.status(200).json({ paid: true, eventId });
+    return response.status(200).json({ paid: true, eventId: payment?.eventId });
   } catch (error) {
     return sendError(response, error, 'confirm-checkout');
   }

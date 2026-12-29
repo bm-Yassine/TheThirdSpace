@@ -4,7 +4,9 @@ import {
   demoReputation,
   demoState,
 } from './demoData';
+import { demoModerate } from './demoModeration';
 import { hasEventEnded } from './eventTime';
+import type { ModerationAction, ModerationQueue } from './moderation';
 import { counterChanges, decideApprovalOutcome, decideJoinOutcome } from './participation';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from './types';
 import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } from '../Backend/firebase';
@@ -134,11 +136,6 @@ export const demoService = {
     event.status = 'active';
     event.cancellationReason = '';
     event.cancelledAt = null;
-    return delay(undefined);
-  },
-
-  async deleteEvent(eventId: string) {
-    demoState.events.delete(String(eventId));
     return delay(undefined);
   },
 
@@ -352,6 +349,10 @@ export const demoService = {
 
   async reportContent() {
     return delay('demo-report');
+  },
+
+  async moderate(action: ModerationAction, id?: string): Promise<ModerationQueue> {
+    return delay(demoModerate(action, id));
   },
 
   subscribeToNotifications(onChange: (items: any[]) => void) {

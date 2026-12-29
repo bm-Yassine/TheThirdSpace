@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 import { getAdminDb, requireUid, sendError } from './_lib';
-import { Refusal, decide, join, leave, refill, setCancelled } from './_participation';
+import { Refusal, announceChange, decide, join, leave, refill, setCancelled } from './_participation';
 
 /**
  * The one door for joining, leaving, and everything a host decides.
@@ -30,6 +30,8 @@ export default async function handler(request: VercelRequest, response: VercelRe
         return response.status(200).json(await decide(db, eventId, uid, participantUid, action));
       case 'refill':
         return response.status(200).json({ promoted: await refill(db, eventId, uid) });
+      case 'announce':
+        return response.status(200).json({ notified: await announceChange(db, eventId, uid) });
       case 'cancel':
       case 'reopen':
         return response

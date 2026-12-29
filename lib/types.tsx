@@ -54,7 +54,7 @@ export type Attendee = {
   reason?: AttendeeReason;
   joinedAt?: any;
   updatedAt?: any;
-  paymentStatus?: 'pending' | 'completed' | 'not_required';
+  paymentStatus?: 'pending' | 'completed' | 'not_required' | 'refund_due' | 'refunded';
 };
 
 export type Event = {

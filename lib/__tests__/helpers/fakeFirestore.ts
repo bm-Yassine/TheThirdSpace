@@ -18,6 +18,11 @@ const merged = (current: Data | undefined, changes: Data): Data => {
   const next = { ...(current || {}) };
   for (const [key, value] of Object.entries(changes)) {
     const by = incrementOf(value);
+    if (key.includes('.')) {
+      const [field, inner] = key.split('.');
+      next[field] = { ...next[field], [inner]: value };
+      continue;
+    }
     next[key] = by === null ? value : Number(next[key] || 0) + by;
   }
   return next;
@@ -39,6 +44,10 @@ export const fakeFirestore = (seed: Record<string, Data> = {}) => {
     path,
     id: path.split('/').pop(),
     collection: (name: string) => collection(`${path}/${name}`),
+    get parent() {
+      const above = path.split('/').slice(0, -2);
+      return { parent: above.length ? doc(above.join('/')) : null };
+    },
     get: async () => snapshot(doc(path)),
     set: async (data: Data, options?: { merge?: boolean }) => {
       store.set(path, options?.merge ? merged(store.get(path), data) : merged(undefined, data));
@@ -61,7 +70,7 @@ export const fakeFirestore = (seed: Record<string, Data> = {}) => {
         .filter((key) => key.startsWith(`${path}/`) && key.split('/').length === depth)
         .filter((key) =>
           filters.every(([field, operator, value]) => {
-            const actual = store.get(key)![field];
+            const actual = field.split('.').reduce((from: any, part) => from?.[part], store.get(key)!);
             if (operator === '==') return actual === value;
             if (operator === 'array-contains') return Array.isArray(actual) && actual.includes(value);
             if (operator === '>=') return actual >= value;
@@ -76,6 +85,16 @@ export const fakeFirestore = (seed: Record<string, Data> = {}) => {
 
   return {
     collection,
+    collectionGroup: (name: string) => ({
+      where: (field: string, _: string, value: any) => ({
+        get: async () => ({
+          docs: [...store.keys()]
+            .filter((key) => key.split('/').at(-2) === name)
+            .filter((key) => field.split('.').reduce((from: any, part) => from?.[part], store.get(key)!) === value)
+            .map((key) => snapshot(doc(key))),
+        }),
+      }),
+    }),
     runTransaction: async (run: (transaction: any) => Promise<any>) => {
       const writes: (() => Promise<void>)[] = [];
       const result = await run({

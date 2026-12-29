@@ -13,6 +13,7 @@ export type NotificationKind =
   | 'waitlist_promoted'
   | 'event_cancelled'
   | 'event_reopened'
+  | 'event_removed'
   | 'event_updated'
   | 'new_message'
   | 'event_reminder'
@@ -35,6 +36,10 @@ export type NotificationContext = {
   personName?: string;
   reason?: string;
   price?: string;
+  /** They paid, and it is on its way back. */
+  refund?: boolean;
+  /** It starts tomorrow rather than today. */
+  tomorrow?: boolean;
 };
 
 export const describeNotification = (
@@ -42,12 +47,13 @@ export const describeNotification = (
   context: NotificationContext
 ): { title: string; body: string } => {
   const event = context.eventTitle || 'an activity';
+  const refund = context.refund ? ' You’ll get back everything you paid.' : '';
 
   switch (kind) {
     case 'request_approved':
       return { title: 'You’re in', body: `The host said yes. See you at ${event}.` };
     case 'request_declined':
-      return { title: 'Not this time', body: `The host couldn’t fit you into ${event}.` };
+      return { title: 'Not this time', body: `The host couldn’t fit you into ${event}.${refund}` };
     case 'request_received':
       return {
         title: `${context.personName || 'Someone'} wants to come`,
@@ -63,20 +69,25 @@ export const describeNotification = (
     case 'event_cancelled':
       return {
         title: `${event} is cancelled`,
-        body: context.reason ? `The host wrote: ${context.reason}` : 'The host had to call it off.',
+        body: (context.reason ? `The host wrote: ${context.reason}` : 'The host had to call it off.') + refund,
       };
     case 'event_reopened':
       return { title: `${event} is back on`, body: 'Your place is still yours.' };
+    case 'event_removed':
+      return {
+        title: `${event} was taken down`,
+        body: (context.reason || 'It didn’t follow our rules.') + refund,
+      };
     case 'event_updated':
-      return { title: `${event} has changed`, body: 'Check the time and place before you go.' };
+      return { title: `${event} has changed`, body: context.reason || 'Check the time and place before you go.' };
     case 'new_message':
       return {
         title: context.personName || 'New message',
         body: context.reason || 'Sent you a message.',
       };
     case 'event_reminder':
-      return { title: `Today: ${event}`, body: context.reason || 'Everything you need is on its page.' };
+      return { title: `${context.tomorrow ? 'Tomorrow' : 'Today'}: ${event}`, body: context.reason || 'Everything you need is on its page.' };
     case 'rating_ready':
-      return { title: 'How was it?', body: `Say something nice about the people at ${event}.` };
+      return { title: 'How was it?', body: `Say something nice about the people you met at ${event}.` };
   }
 };

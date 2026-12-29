@@ -1,6 +1,7 @@
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 
 import { getEventStart, hasEventEnded } from '../lib/eventTime';
+import { whenAndWhere } from '../lib/eventPreview';
 import { formatPrice } from '../lib/money';
 import {
   counterChanges,
@@ -10,6 +11,7 @@ import {
   normalizeStatus,
 } from '../lib/participation';
 import type { AttendeeReason, AttendeeStatus } from '../lib/types';
+import { sendEmails, type Email } from './_email';
 import { notify, type Notice } from './_notify';
 
 /**
@@ -82,10 +84,12 @@ export const join = async (db: Firestore, eventId: string, uid: string): Promise
     const event = await loadOpenEvent(transaction, at.event);
     if (event.createdBy === uid) throw new Refusal('You’re hosting this one.', 409);
 
-    const [row, profile] = await Promise.all([
+    const [row, profile, suspension] = await Promise.all([
       transaction.get(at.participant),
       transaction.get(at.profile),
+      transaction.get(db.collection('suspensions').doc(uid)),
     ]);
+    if (suspension.exists) throw new Refusal('This account can’t join activities at the moment.', 403);
     const existing = row.exists ? (row.data() as any) : null;
     const previous = existing ? normalizeStatus(existing.status) : null;
 
@@ -189,20 +193,24 @@ export const decide = async (
         : decideApprovalOutcome({ cost: costOf(event), paymentCompleted: hasPaid(person) });
 
     if (previous === outcome.status && (person.reason || 'direct') === outcome.reason) {
-      return { event, outcome, changed: false, freedAPlace: false };
+      return { event, outcome, changed: false, freedAPlace: false, owed: false };
     }
     if (answer === 'approve' && previous === 'confirmed') {
-      return { event, outcome: { status: previous, reason: person.reason } as Outcome, changed: false, freedAPlace: false };
+      return { event, outcome: { status: previous, reason: person.reason } as Outcome, changed: false, freedAPlace: false, owed: false };
     }
     if (answer === 'approve' && placesLeft(event) <= 0) {
       throw new Refusal('It’s full. Raise the number of places first, or remove someone.', 409);
     }
 
     const now = new Date();
-    transaction.update(at.participant, { ...outcome, updatedAt: now });
-    transaction.set(at.commitment, { ...outcome, updatedAt: now }, { merge: true });
+    // Turned away after paying: their money is owed back, and coming again
+    // would mean paying again.
+    const owed = answer === 'decline' && hasPaid(person);
+    const change = { ...outcome, ...(owed ? { paymentStatus: 'refund_due' } : {}), updatedAt: now };
+    transaction.update(at.participant, change);
+    transaction.set(at.commitment, change, { merge: true });
     transaction.update(at.event, { ...counters(previous, outcome.status), updatedAt: now });
-    return { event, outcome, changed: true, freedAPlace: previous === 'confirmed' };
+    return { event, outcome, changed: true, freedAPlace: previous === 'confirmed', owed };
   });
 
   if (result.changed) {
@@ -212,8 +220,9 @@ export const decide = async (
         : result.outcome.reason === 'payment'
           ? 'payment_due'
           : 'request_approved';
-    await notify(db, uid, forEvent(kind, eventId, result.event));
+    await notify(db, uid, forEvent(kind, eventId, result.event, { refund: result.owed }));
   }
+  if (result.owed) await oweRefunds(db, eventId, 'removed', uid);
   if (result.freedAPlace) await promote(db, eventId, 1);
   return result.outcome;
 };
@@ -293,7 +302,10 @@ export const refill = async (db: Firestore, eventId: string, hostUid: string): P
  */
 export const readyToPay = async (db: Firestore, eventId: string, uid: string): Promise<any> => {
   const at = refs(db, eventId, uid);
-  const [snapshot, row] = await Promise.all([at.event.get(), at.participant.get()]);
+  const [snapshot, row, suspension] = await Promise.all([
+    at.event.get(), at.participant.get(), db.collection('suspensions').doc(uid).get(),
+  ]);
+  if (suspension.exists) throw new Refusal('This account can’t join activities at the moment.', 403);
   if (!snapshot.exists) throw new Refusal('This activity no longer exists.', 404);
   const event = snapshot.data() as any;
   const person = row.data() as any;
@@ -311,35 +323,109 @@ export const readyToPay = async (db: Firestore, eventId: string, uid: string): P
   return event;
 };
 
+// --- money to give back
+
+export type RefundReason = 'cancelled' | 'removed' | 'twice';
+
+export type Payment = {
+  /** Stripe's checkout session, which is what makes it the same payment. */
+  id: string;
+  eventId: string;
+  payerUid: string;
+  amount: number;
+  currency: string | null;
+  paymentIntent: string | null;
+};
+
 /**
- * Records that Stripe has taken someone's money and gives them their place.
- *
- * Safe to run twice: Stripe repeats its webhook, and the person returning from
- * checkout asks for the same thing at the same moment. Whoever has paid gets
- * in, even if the last place went while they were typing their card number —
- * one chair too many is a smaller problem than a charge for nothing.
+ * Marks payments as owed back. The money itself is returned by hand, from
+ * Stripe; this is what makes sure nobody has to remember to.
  */
-export const settlePayment = async (db: Firestore, eventId: string, uid: string): Promise<void> => {
-  const at = refs(db, eventId, uid);
+export const oweRefunds = async (
+  db: Firestore,
+  eventId: string,
+  refundReason: RefundReason,
+  payerUid?: string
+): Promise<void> => {
+  const all = await db.collection('payments').where('eventId', '==', eventId).get();
+  await Promise.all(
+    all.docs
+      .filter((doc) => (doc.data() as any).status === 'completed')
+      .filter((doc) => !payerUid || (doc.data() as any).payerUid === payerUid)
+      .map((doc) => doc.ref.update({ status: 'refund_due', refundReason, updatedAt: new Date() }))
+  );
+};
+
+/** The activity is back on, so whoever has not been refunded keeps their place. */
+export const keepPayments = async (db: Firestore, eventId: string): Promise<void> => {
+  const all = await db.collection('payments').where('eventId', '==', eventId).get();
+  await Promise.all(
+    all.docs
+      .filter((doc) => (doc.data() as any).status === 'refund_due' && (doc.data() as any).refundReason === 'cancelled')
+      .map((doc) => doc.ref.update({ status: 'completed', refundReason: null, updatedAt: new Date() }))
+  );
+};
+
+/**
+ * Writes down what Stripe took and gives the person their place.
+ *
+ * Asked for twice as a matter of course: Stripe repeats its webhook, and the
+ * person coming back from checkout asks at the same moment. The payment's own
+ * record settles it, in the same transaction, so a repeat changes nothing, not
+ * even for someone the host has taken off the list since.
+ *
+ * Whoever has paid gets in, even if the last place went while they were typing
+ * their card number: one chair too many is a smaller problem than a charge for
+ * nothing. If there is nothing to get into, the money is owed back at once.
+ */
+export const recordPayment = async (db: Firestore, payment: Payment): Promise<void> => {
+  const { eventId, payerUid } = payment;
+  const at = refs(db, eventId, payerUid);
+  const record = db.collection('payments').doc(payment.id);
 
   await db.runTransaction(async (transaction) => {
-    const [snapshot, row, profile] = await Promise.all([
+    const [recorded, snapshot, row, profile] = await Promise.all([
+      transaction.get(record),
       transaction.get(at.event),
       transaction.get(at.participant),
       transaction.get(at.profile),
     ]);
-    if (!snapshot.exists) return;
+    if (recorded.exists) return;
+
+    const event = snapshot.exists ? (snapshot.data() as any) : null;
     const existing = row.exists ? (row.data() as any) : null;
-    if (hasPaid(existing)) return;
+    const turnedAway = !!existing && normalizeStatus(existing.status) === 'declined';
+    const refundReason: RefundReason | null =
+      !event || event.status !== 'active'
+        ? 'cancelled'
+        : hasPaid(existing)
+          ? 'twice'
+          : turnedAway
+            ? 'removed'
+            : null;
 
     const now = new Date();
-    const event = snapshot.data() as any;
+    transaction.set(record, {
+      ...payment,
+      eventTitle: event?.title ?? null,
+      method: 'stripe',
+      status: refundReason ? 'refund_due' : 'completed',
+      refundReason,
+      createdAt: now,
+      updatedAt: now,
+    });
+    // A cancelled activity still gets their name, in case it is put back on.
+    if (!event || hasPaid(existing) || turnedAway) return;
+
     const settled = { status: 'confirmed', reason: 'direct', paymentStatus: 'completed', updatedAt: now };
+    const person = (profile.data() as any) ?? {};
     transaction.set(
       at.participant,
       {
         // Someone who left while the payment was going through still paid.
-        ...(existing ? {} : { uid, name: (profile.data() as any)?.displayName || 'User', photoURL: (profile.data() as any)?.photoURL || null, joinedAt: now }),
+        ...(existing
+          ? {}
+          : { uid: payerUid, name: person.displayName || 'User', photoURL: person.photoURL || null, joinedAt: now }),
         ...settled,
       },
       { merge: true }
@@ -361,6 +447,78 @@ export const settlePayment = async (db: Firestore, eventId: string, uid: string)
       updatedAt: now,
     });
   });
+};
+
+/** After the money has gone back: whoever still holds the place it paid for lets it go. */
+export const markRefunded = async (db: Firestore, paymentId: string): Promise<void> => {
+  const ref = db.collection('payments').doc(paymentId);
+  const payment = (await ref.get()).data() as any;
+  if (!payment) throw new Refusal('There’s no such payment.', 404);
+  if (payment.status !== 'refund_due') throw new Refusal('That one isn’t waiting for a refund.', 409);
+  await ref.update({ status: 'refunded', refundedAt: new Date(), updatedAt: new Date() });
+
+  const at = refs(db, payment.eventId, payment.payerUid);
+  await db.runTransaction(async (transaction) => {
+    const [row, event] = await Promise.all([transaction.get(at.participant), transaction.get(at.event)]);
+    if (!row.exists || !event.exists) return;
+    const person = row.data() as any;
+    const change = { paymentStatus: 'refunded', updatedAt: new Date() };
+    if (person.paymentStatus === 'refund_due') {
+      transaction.update(at.participant, change);
+    } else if (
+      payment.refundReason === 'cancelled' && hasPaid(person) && (event.data() as any).status !== 'active'
+    ) {
+      transaction.update(at.participant, { ...change, status: 'declined', reason: 'direct' });
+      transaction.update(at.event, counters(normalizeStatus(person.status), 'declined'));
+    }
+  });
+};
+
+/** Everyone with a place or waiting for one: their own copy of it, and a word about it. */
+export const tellEveryone = async (
+  db: Firestore,
+  eventId: string,
+  event: any,
+  kind: Notice['kind'],
+  off: boolean,
+  reason = ''
+): Promise<number> => {
+  const people = (await db.collection('events').doc(eventId).collection('participants').get()).docs
+    .map((doc) => ({ uid: doc.id, ...(doc.data() as any) }))
+    .filter((person) => normalizeStatus(person.status) !== 'declined');
+
+  // Collected and sent together: one request each would be more than the email
+  // service accepts in a second.
+  const outbox: Email[] = [];
+  await Promise.all(
+    people.map(async (person) => {
+      await refs(db, eventId, person.uid).commitment.set(
+        off
+          ? { status: 'declined', reason: 'cancelled', updatedAt: new Date() }
+          : { status: normalizeStatus(person.status), reason: person.reason || 'direct', updatedAt: new Date() },
+        { merge: true }
+      );
+      await notify(db, person.uid, forEvent(kind, eventId, event, { reason, refund: off && hasPaid(person) }), outbox);
+    })
+  );
+  await sendEmails(outbox);
+  return people.length;
+};
+
+/**
+ * The time or the place moved: tells whoever has a place or is waiting.
+ *
+ * Remembers what they were last told, so pressing save again says nothing new.
+ */
+export const announceChange = async (db: Firestore, eventId: string, hostUid: string): Promise<number> => {
+  const ref = db.collection('events').doc(eventId);
+  const event = (await ref.get()).data() as any;
+  if (!event) throw new Refusal('This activity no longer exists.', 404);
+  if (event.createdBy !== hostUid) throw new Refusal('Only the host can do that.', 403);
+  const news = `${event.startsAt ?? ''} ${event.location ?? ''}`;
+  if (event.status !== 'active' || hasEventEnded(event) || event.toldAbout === news) return 0;
+  await ref.update({ toldAbout: news });
+  return tellEveryone(db, eventId, event, 'event_updated', false, `It’s now ${whenAndWhere(event)}.`);
 };
 
 /** Calls an activity off, or back on, and tells everyone with a stake in it. */
@@ -389,29 +547,12 @@ export const setCancelled = async (
   });
   if (!event) return { notified: 0 };
 
-  const people = (await ref.collection('participants').get()).docs
-    .map((doc) => ({ uid: doc.id, ...(doc.data() as any) }))
-    .filter((person) => normalizeStatus(person.status) !== 'declined');
-
-  await Promise.all(
-    people.map(async (person) => {
-      await db
-        .collection('users').doc(person.uid)
-        .collection('commitments').doc(eventId)
-        .set(
-          cancelled
-            ? { status: 'declined', reason: 'cancelled', updatedAt: new Date() }
-            : { status: normalizeStatus(person.status), reason: person.reason || 'direct', updatedAt: new Date() },
-          { merge: true }
-        );
-      await notify(
-        db,
-        person.uid,
-        forEvent(cancelled ? 'event_cancelled' : 'event_reopened', eventId, event, { reason: reason.trim() })
-      );
-    })
+  if (cancelled) await oweRefunds(db, eventId, 'cancelled');
+  else await keepPayments(db, eventId);
+  const notified = await tellEveryone(
+    db, eventId, event, cancelled ? 'event_cancelled' : 'event_reopened', cancelled, reason.trim()
   );
-  return { notified: people.length };
+  return { notified };
 };
 
 const millis = (value: any): number =>

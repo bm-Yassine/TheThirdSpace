@@ -3,14 +3,16 @@ import { describe, it } from 'node:test';
 
 import {
   Refusal,
+  announceChange,
   decide,
   join,
   leave,
+  markRefunded,
   promote,
   readyToPay,
+  recordPayment,
   refill,
   setCancelled,
-  settlePayment,
 } from '../../api/_participation';
 import { fakeFirestore } from './helpers/fakeFirestore';
 
@@ -44,6 +46,10 @@ const world = (event: Record<string, any> = {}, extra: Record<string, any> = {})
     },
   };
 };
+
+/** Stripe telling us someone paid. The same `id` is the same payment, told again. */
+const pay = (db: any, payerUid: string, id = `cs_${payerUid}`) =>
+  recordPayment(db, { id, eventId: 'e', payerUid, amount: 20, currency: 'eur', paymentIntent: 'pi_1' });
 
 const refuses = (run: Promise<unknown>, code: number, message: RegExp) =>
   assert.rejects(run, (error: any) => {
@@ -209,8 +215,8 @@ describe('paying', () => {
     const w = world({ cost: 20 });
     assert.equal((await join(w.db, 'e', 'ana')).reason, 'payment');
     assert.equal((await readyToPay(w.db, 'e', 'ana')).cost, 20);
-    await settlePayment(w.db, 'e', 'ana');
-    await settlePayment(w.db, 'e', 'ana');
+    await pay(w.db, 'ana');
+    await pay(w.db, 'ana');
     assert.deepEqual([w.row('ana')!.status, w.row('ana')!.paymentStatus], ['confirmed', 'completed']);
     assert.deepEqual(w.counts(), [1, 0, 0]);
     w.checkCounters();
@@ -224,7 +230,7 @@ describe('paying', () => {
     const w = world({ cost: 20, maxAttendees: 1 });
     await join(w.db, 'e', 'ana');
     await join(w.db, 'e', 'ben');
-    await settlePayment(w.db, 'e', 'ben');
+    await pay(w.db, 'ben');
     await refuses(readyToPay(w.db, 'e', 'ana'), 409, /haven’t been charged/);
     await refuses(readyToPay(w.db, 'e', 'ben'), 409, /already paid/);
     await refuses(readyToPay(world().db, 'e', 'ana'), 409, /free/);
@@ -234,8 +240,8 @@ describe('paying', () => {
     const w = world({ cost: 20, maxAttendees: 1 });
     await join(w.db, 'e', 'ana');
     await join(w.db, 'e', 'ben');
-    await settlePayment(w.db, 'e', 'ben');
-    await settlePayment(w.db, 'e', 'ana');
+    await pay(w.db, 'ben');
+    await pay(w.db, 'ana');
     assert.equal(w.row('ana')!.status, 'confirmed');
     w.checkCounters();
   });
@@ -244,10 +250,83 @@ describe('paying', () => {
     const w = world({ cost: 20 });
     await join(w.db, 'e', 'ana');
     await leave(w.db, 'e', 'ana');
-    await settlePayment(w.db, 'e', 'ana');
+    await pay(w.db, 'ana');
     assert.equal(w.row('ana')!.name, 'ana');
     assert.equal(w.mirror('ana')!.status, 'confirmed');
     w.checkCounters();
+  });
+});
+
+describe('giving money back', () => {
+  const paidUp = async () => {
+    const w = world({ cost: 20 });
+    for (const uid of ['ana', 'ben']) {
+      await join(w.db, 'e', uid);
+      await pay(w.db, uid);
+    }
+    return { ...w, payment: (id: string) => (w.db as any).read(`payments/cs_${id}`) };
+  };
+
+  it('is owed when the host turns away someone who paid, and a repeat from Stripe does not let them back in', async () => {
+    const w = await paidUp();
+    await decide(w.db, 'e', 'host', 'ana', 'decline');
+    assert.deepEqual([w.payment('ana').status, w.payment('ana').refundReason], ['refund_due', 'removed']);
+    assert.equal(w.payment('ben').status, 'completed');
+
+    await pay(w.db, 'ana');
+    assert.equal(w.row('ana')!.status, 'declined');
+    assert.equal(w.payment('ana').status, 'refund_due');
+    w.checkCounters();
+
+    await markRefunded(w.db, 'cs_ana');
+    assert.equal(w.payment('ana').status, 'refunded');
+    await refuses(markRefunded(w.db, 'cs_ana'), 409, /isn’t waiting/);
+    // Coming again means paying again.
+    assert.equal((await join(w.db, 'e', 'ana')).reason, 'payment');
+  });
+
+  it('is owed to everyone when it is called off, and no longer when it is back on', async () => {
+    const w = await paidUp();
+    await setCancelled(w.db, 'e', 'host', true);
+    assert.deepEqual([w.payment('ana').status, w.payment('ben').status], ['refund_due', 'refund_due']);
+    await markRefunded(w.db, 'cs_ana');
+    await setCancelled(w.db, 'e', 'host', false);
+    assert.deepEqual([w.payment('ana').status, w.payment('ben').status], ['refunded', 'completed']);
+    assert.deepEqual([w.row('ana')!.status, w.row('ben')!.status], ['declined', 'confirmed']);
+    w.checkCounters();
+  });
+
+  it('is owed at once for money that arrives with nothing to pay for', async () => {
+    const off = world({ cost: 20 });
+    await join(off.db, 'e', 'ana');
+    await setCancelled(off.db, 'e', 'host', true);
+    await pay(off.db, 'ana');
+    assert.equal((off.db as any).read('payments/cs_ana').refundReason, 'cancelled');
+
+    const away = world({ cost: 20 });
+    await join(away.db, 'e', 'ana');
+    await decide(away.db, 'e', 'host', 'ana', 'decline');
+    await pay(away.db, 'ana');
+    assert.equal((away.db as any).read('payments/cs_ana').refundReason, 'removed');
+    assert.equal(away.row('ana')!.status, 'declined');
+
+    const twice = await paidUp();
+    await pay(twice.db, 'ana', 'cs_again');
+    assert.equal(twice.payment('again').refundReason, 'twice');
+    await markRefunded(twice.db, 'cs_again');
+    assert.equal(twice.row('ana')!.status, 'confirmed');
+    twice.checkCounters();
+  });
+});
+
+describe('moving it', () => {
+  it('tells people once per change', async () => {
+    const w = world({ location: 'Canal Saint-Martin' });
+    await join(w.db, 'e', 'ana');
+    await refuses(announceChange(w.db, 'e', 'ana'), 403, /host/);
+    assert.equal(await announceChange(w.db, 'e', 'host'), 1);
+    assert.equal(await announceChange(w.db, 'e', 'host'), 0);
+    assert.deepEqual(w.told('ana'), ['event_updated']);
   });
 });
 

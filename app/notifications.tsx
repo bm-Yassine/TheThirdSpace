@@ -20,6 +20,7 @@ const LOOK: Record<NotificationKind, { icon: IconName; hue: Hue }> = {
   waitlist_promoted: { icon: 'up', hue: 'mint' },
   event_cancelled: { icon: 'ban', hue: 'danger' },
   event_reopened: { icon: 'undo', hue: 'mint' },
+  event_removed: { icon: 'shield', hue: 'danger' },
   event_updated: { icon: 'edit', hue: 'indigo' },
   new_message: { icon: 'chat', hue: 'indigo' },
   event_reminder: { icon: 'clock', hue: 'coral' },

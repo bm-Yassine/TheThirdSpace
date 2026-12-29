@@ -345,7 +345,7 @@ function EmailSettings({ uid }: { uid: string }) {
   };
 
   const rows: { key: keyof EmailChoices; title: string; body: string }[] = [
-    { key: 'reminders', title: 'About your activities', body: 'The morning of, when the host answers, and if something changes' },
+    { key: 'reminders', title: 'About your activities', body: 'The morning of, answers from hosts, changes, and new messages' },
     { key: 'weekly', title: 'Three for your weekend', body: 'Every Thursday, picked for you' },
   ];
   return (

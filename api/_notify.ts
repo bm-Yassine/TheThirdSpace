@@ -5,6 +5,7 @@ import {
   type NotificationContext,
   type NotificationKind,
 } from '../lib/notificationCopy';
+import { SITE, addressOf, emailIsSetUp, sendEmails, unsubscribeUrl, type Email } from './_email';
 
 /**
  * Tells someone that something happened.
@@ -23,14 +24,31 @@ export type Notice = {
   context: NotificationContext;
   route: string;
   params?: Record<string, string>;
+  /** A name for this notice, for things that must be said once however often asked. */
+  once?: string;
 };
 
-export const notify = async (db: Firestore, uid: string, notice: Notice): Promise<void> => {
+const BUTTON: Partial<Record<NotificationKind, string>> = {
+  request_received: 'Answer them',
+  payment_due: 'Confirm your place',
+  new_message: 'Write back',
+  rating_ready: 'Rate it',
+};
+
+export const notify = async (
+  db: Firestore,
+  uid: string,
+  notice: Notice,
+  /** Where to leave the email, for whoever is sending many at once. */
+  outbox?: Email[],
+  { email = true }: { email?: boolean } = {}
+): Promise<void> => {
   const { title, body } = describeNotification(notice.kind, notice.context);
   const inbox = db.collection('users').doc(uid).collection('notifications');
 
   try {
-    const ref = inbox.doc();
+    const ref = notice.once ? inbox.doc(notice.once) : inbox.doc();
+    if (notice.once && (await ref.get()).exists) return;
     await ref.set({
       id: ref.id,
       kind: notice.kind,
@@ -45,9 +63,43 @@ export const notify = async (db: Firestore, uid: string, notice: Notice): Promis
     console.error(`Could not record a notification for ${uid}:`, error);
   }
 
+  if (email && emailIsSetUp()) {
+    try {
+      const message = await emailFor(db, uid, notice, title, body);
+      if (message && outbox) outbox.push(message);
+      else if (message) await sendEmails([message]);
+    } catch (error) {
+      console.error(`Could not email ${uid}:`, error);
+    }
+  }
+
   await push(db, uid, { title, body, data: { route: notice.route, ...notice.params } }).catch(
     (error) => console.error(`Could not push to ${uid}:`, error)
   );
+};
+
+const emailFor = async (
+  db: Firestore,
+  uid: string,
+  notice: Notice,
+  title: string,
+  body: string
+): Promise<Email | null> => {
+  const settings = await db.collection('users').doc(uid).collection('private').doc('settings').get();
+  if ((settings.data() as any)?.email?.reminders === false) return null;
+  const to = await addressOf(uid);
+  if (!to) return null;
+  const query = notice.params ? `?${new URLSearchParams(notice.params)}` : '';
+  return {
+    to,
+    content: {
+      title,
+      body,
+      button: { label: BUTTON[notice.kind] ?? 'Open it', url: `${SITE}${notice.route}${query}` },
+      why: 'You get these because you’re on The Third Space.',
+      unsubscribeUrl: unsubscribeUrl(uid, 'reminders'),
+    },
+  };
 };
 
 /**

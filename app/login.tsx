@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 
 import { authService, dataService } from '../Backend/firebase';
 import Icon from '../components/Icon';
@@ -19,6 +19,7 @@ import Field from '../components/ui/Field';
 import Mark from '../components/ui/Mark';
 import { eased, type PressState } from '../components/ui/web';
 import { Color, Radius, Shadow, Space, TouchTarget, Type } from '../constants/design';
+import { placeToReturnTo } from '../lib/comeBack';
 import { useGoogleSignIn } from '../lib/googleAuth';
 
 type Mode = 'login' | 'signup';
@@ -60,7 +61,7 @@ export default function LoginScreen() {
 
       // A new account goes through onboarding so the feed has something to
       // rank on; an existing one has already been through it.
-      router.replace(signingUp ? '/onboarding' : '/home');
+      router.replace((signingUp ? '/onboarding' : placeToReturnTo()) as Href);
     } catch (problem: any) {
       console.warn('Sign-in failed:', problem?.code || problem);
       say(explain(problem?.code));
@@ -72,7 +73,7 @@ export default function LoginScreen() {
   const google = useGoogleSignIn({
     onSuccess: (isNewUser) => {
       setBusy(false);
-      router.replace(isNewUser ? '/onboarding' : '/home');
+      router.replace((isNewUser ? '/onboarding' : placeToReturnTo()) as Href);
     },
     onError: (message) => {
       setBusy(false);

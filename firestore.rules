@@ -37,10 +37,6 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/events/$(eventId)).data;
     }
 
-    function isEventOrganizer(eventId) {
-      return isSignedIn() && existingEvent(eventId).createdBy == request.auth.uid;
-    }
-
     /** Whether someone was really there: the host, or a confirmed place. */
     function tookPart(eventId, uid) {
       return existingEvent(eventId).createdBy == uid
@@ -109,10 +105,10 @@ service cloud.firestore {
       }
 
       // Someone's own copy of their places. Written by the server
-      // (api/_participation); deletable so an account can be erased.
+      // (api/_participation), including when an account is erased.
       match /commitments/{eventId} {
-        allow read, delete: if isUser(userId);
-        allow create, update: if false;
+        allow read: if isUser(userId);
+        allow write: if false;
       }
 
       // Legacy mirror kept for documents written before the participants
@@ -146,20 +142,22 @@ service cloud.firestore {
                     && resource.data.createdBy == request.auth.uid
                     && !changedKeys().hasAny(
                          ['id', 'createdBy', 'createdAt', 'attendees', 'pendingCount',
-                          'waitlistCount', 'status', 'cancelledAt', 'cancellationReason']
+                          'waitlistCount', 'status', 'statusBefore', 'toldAbout',
+                          'cancelledAt', 'cancellationReason']
                        );
 
-      allow delete: if isSignedIn() && resource.data.createdBy == request.auth.uid;
+      // Called off, never deleted from here: people may have paid, and that
+      // record is how they get their money back.
+      allow delete: if false;
 
       // ------------------------------------------------------ participants
       // Who is in, waiting, or has paid. Members can see the list; only the
       // server changes it, or someone could approve themselves into a private
-      // dinner or mark their own ticket as paid. A host erasing their account
-      // removes the rows of activities that go with it.
+      // dinner or mark their own ticket as paid.
       match /participants/{participantId} {
         allow read: if isSignedIn();
         allow create, update: if false;
-        allow delete: if isEventOrganizer(eventId);
+        allow delete: if false;
       }
     }
 
