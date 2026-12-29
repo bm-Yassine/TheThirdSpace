@@ -216,9 +216,9 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
         showAlert(
           confirmed ? 'Give up your place?' : 'Withdraw?',
           paid
-            ? 'It goes to the next person, and leaving doesn’t get your money back. Write to the host first: if they take you off the list, you’re refunded in full.'
+            ? 'Someone else can have it then, but leaving doesn’t get your money back. Write to the host first: if they take you off the list, you’re refunded in full.'
             : confirmed
-              ? 'It goes to the next person on the list.'
+              ? 'Someone else can have it then.'
               : `You won’t be considered for ${event.title} any more.`,
           [
             { text: confirmed ? 'Keep it' : 'Stay', style: 'cancel', onPress: () => resolve(false) },

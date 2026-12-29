@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useGlobalSearchParams, usePathname } from 'expo-router';
 
 import { Night, Space, Type } from '../constants/design';
 import { formatEventDateTime } from '../lib/eventTime';
@@ -52,6 +52,10 @@ export default function Celebration({ moment, onDone }: { moment: Moment; onDone
   }, [meet, light, words]);
 
   const say = SAY[moment.status];
+  // Joined from its own page: there is nowhere further to go.
+  const pathname = usePathname();
+  const { eventId } = useGlobalSearchParams();
+  const alreadyThere = pathname === '/activity_detail' && String(eventId) === String(moment.event.id);
   const open = () => {
     onDone();
     router.push({ pathname: '/activity_detail', params: { eventId: String(moment.event.id) } });
@@ -117,8 +121,14 @@ export default function Celebration({ moment, onDone }: { moment: Moment; onDone
           <Text style={[Type.hero, styles.center]}>{say.title}</Text>
           <Text style={[Type.body, styles.center, { color: Night.text2 }]}>{say.body(moment.event)}</Text>
           <View style={styles.actions}>
-            <Button title="See the details" variant="light" onPress={open} />
-            <Button title="Keep looking" variant="glass" onPress={onDone} />
+            {alreadyThere ? (
+              <Button title="Done" variant="light" onPress={onDone} />
+            ) : (
+              <>
+                <Button title="See the details" variant="light" onPress={open} />
+                <Button title="Keep looking" variant="glass" onPress={onDone} />
+              </>
+            )}
           </View>
         </Animated.View>
       </Pressable>

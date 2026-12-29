@@ -25,7 +25,36 @@ export type PlaceSuggestion = {
 
 export type GeoBias = { latitude: number; longitude: number };
 
-const toSuggestion = (entry: any): PlaceSuggestion | null => {
+/**
+ * "Quartier de l’Arsenal, 75004 Paris", rather than every administrative level
+ * up to "Metropolitan France". The country only when it is another one.
+ */
+const shortAddress = (name: string, entry: any): string => {
+  const at = entry.address ?? {};
+  const town = at.city || at.town || at.village || at.municipality;
+  const parts = [
+    [at.house_number, at.road].filter(Boolean).join(' '),
+    at.quarter || at.suburb || at.city_district,
+    [at.postcode, town].filter(Boolean).join(' '),
+    at.country_code && at.country_code !== 'fr' ? at.country : '',
+  ].filter((part) => part && part !== name);
+  if (town) return [...new Set(parts)].join(', ');
+  return String(entry.display_name || '')
+    .split(', ')
+    .filter((part, index) => index > 0 || part !== name)
+    .join(', ');
+};
+
+/** The map often holds a place several times over: its square, its garden, its stop. */
+export const withoutLookalikes = (places: PlaceSuggestion[]): PlaceSuggestion[] => {
+  const seen = new Set<string>();
+  return places.filter((place) => {
+    const looks = `${place.name}|${place.address}`.toLowerCase();
+    return !seen.has(looks) && !!seen.add(looks);
+  });
+};
+
+export const toSuggestion = (entry: any): PlaceSuggestion | null => {
   const latitude = Number(entry?.lat);
   const longitude = Number(entry?.lon);
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
@@ -36,7 +65,7 @@ const toSuggestion = (entry: any): PlaceSuggestion | null => {
   return {
     id: String(entry.place_id ?? `${latitude},${longitude}`),
     name,
-    address: display,
+    address: shortAddress(name, entry),
     latitude,
     longitude,
   };
@@ -80,9 +109,9 @@ export const searchPlaces = async (
   if (!response.ok) throw new Error('Place lookup failed');
 
   const data = await response.json();
-  return (Array.isArray(data) ? data : [])
-    .map(toSuggestion)
-    .filter(Boolean) as PlaceSuggestion[];
+  return withoutLookalikes(
+    (Array.isArray(data) ? data : []).map(toSuggestion).filter(Boolean) as PlaceSuggestion[]
+  );
 };
 
 /** Turns coordinates back into a readable place name. */
