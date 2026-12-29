@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, Image, StyleSheet } from 'react-native';
-import Svg, { Defs, LinearGradient, Stop, Rect, Circle, G } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Stop, Rect, Path, G } from 'react-native-svg';
+import { MARK_RINGS } from '../constants/mark';
 import { initialsFor, paletteFor } from '../lib/identity';
 
 /**
@@ -61,24 +62,6 @@ export default function Avatar({
   const palette = paletteFor(seed);
   const initials = initialsFor(name);
 
-  /**
-   * The mark, matching the app icon exactly so the brand does not drift
-   * between the icon and the avatars: three circles on an equilateral
-   * arrangement (r 20, d 10.9 about a centre at y 52.7 in a 100 viewBox),
-   * which places the bounding box dead centre in the tile.
-   *
-   * Rings only here — the icon fills the shared middle, but behind initials
-   * that fill would fight the letters.
-   */
-  const MARK_RADIUS = 20;
-  const markCentres = [-90, 30, 150].map((degrees) => {
-    const radians = (degrees * Math.PI) / 180;
-    return {
-      cx: 50 + 10.9 * Math.cos(radians),
-      cy: 52.7 + 10.9 * Math.sin(radians),
-    };
-  });
-
   return (
     <View style={[{ width: size, height: size, borderRadius: radius, overflow: 'hidden' }, ringStyle]}>
       <Svg width={size} height={size} viewBox="0 0 100 100">
@@ -91,18 +74,10 @@ export default function Avatar({
 
         <Rect width="100" height="100" fill={`url(#g-${seed})`} />
 
-        {/* The mark, ghosted — identity without competing with the initials. */}
+        {/* The mark, ghosted. Rings only: its filled middle would fight the letters. */}
         <G opacity={0.24}>
-          {markCentres.map((circle, index) => (
-            <Circle
-              key={index}
-              cx={circle.cx}
-              cy={circle.cy}
-              r={MARK_RADIUS}
-              fill="none"
-              stroke={palette.ink}
-              strokeWidth="4.5"
-            />
+          {MARK_RINGS.map((path) => (
+            <Path key={path} d={path} fill={palette.ink} fillRule="evenodd" />
           ))}
         </G>
       </Svg>

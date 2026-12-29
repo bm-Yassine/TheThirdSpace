@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useGlobalSearchParams, usePathname } from 'expo-router';
+import Svg, { Path } from 'react-native-svg';
 
 import { Night, Space, Type } from '../constants/design';
+import { MARK, MARK_CENTRES, MARK_CORE, MARK_RINGS } from '../constants/mark';
 import { formatEventDateTime } from '../lib/eventTime';
 import { useReducedMotion } from '../lib/motion';
 import type { AttendeeStatus, Event } from '../lib/types';
@@ -12,12 +14,13 @@ export type Moment = { event: Event; status: AttendeeStatus };
 
 const HUES = [Night.coral, Night.indigo, Night.mint];
 const SIZE = 118;
+/** One ring of the mark fills SIZE, so everything else follows from it. */
+const RING = MARK.radius * 2 + MARK.thick;
+const SCALE = SIZE / RING;
+const CORE = MARK.radius * 1.5;
+const boxAround = (x: number, y: number, side: number) => `${x - side / 2} ${y - side / 2} ${side} ${side}`;
 /** Where each ring rests, as in the mark: around a shared centre. */
-const REST = [
-  { x: 0, y: -31 },
-  { x: 27, y: 16 },
-  { x: -27, y: 16 },
-];
+const REST = MARK_CENTRES.map(({ x, y }) => ({ x: (x - MARK.x) * SCALE, y: (y - MARK.y) * SCALE }));
 const SPARKS = Array.from({ length: 18 }, (_, index) => {
   const angle = (index / 18) * Math.PI * 2 + (index % 2) * 0.17;
   const reach = 118 + (index % 3) * 34;
@@ -96,7 +99,11 @@ export default function Celebration({ moment, onDone }: { moment: Moment; onDone
                   transform: [{ scale: light.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.2, 1.25, 1] }) }],
                 },
               ]}
-            />
+            >
+              <Svg width="100%" height="100%" viewBox={boxAround(MARK.x, MARK.y, CORE)}>
+                <Path d={MARK_CORE} fill={Night.text} />
+              </Svg>
+            </Animated.View>
           )}
           {REST.map((rest, index) => (
             <Animated.View
@@ -104,7 +111,6 @@ export default function Celebration({ moment, onDone }: { moment: Moment; onDone
               style={[
                 styles.ring,
                 {
-                  borderColor: HUES[index],
                   opacity: meet.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }),
                   transform: reduced
                     ? [{ translateX: rest.x }, { translateY: rest.y }]
@@ -114,7 +120,11 @@ export default function Celebration({ moment, onDone }: { moment: Moment; onDone
                       ],
                 },
               ]}
-            />
+            >
+              <Svg width="100%" height="100%" viewBox={boxAround(MARK_CENTRES[index].x, MARK_CENTRES[index].y, RING)}>
+                <Path d={MARK_RINGS[index]} fill={HUES[index]} fillRule="evenodd" />
+              </Svg>
+            </Animated.View>
           ))}
         </View>
 
@@ -147,8 +157,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(6,8,15,0.93)',
   },
   stage: { width: 240, height: 230, alignItems: 'center', justifyContent: 'center' },
-  ring: { position: 'absolute', width: SIZE, height: SIZE, borderRadius: SIZE / 2, borderWidth: 11 },
-  core: { position: 'absolute', width: 46, height: 46, borderRadius: 23, backgroundColor: Night.text },
+  ring: { position: 'absolute', width: SIZE, height: SIZE },
+  core: { position: 'absolute', width: CORE * SCALE, height: CORE * SCALE },
   spark: { position: 'absolute' },
   words: { alignItems: 'center', gap: 8, maxWidth: 380 },
   center: { textAlign: 'center', color: Night.text },
