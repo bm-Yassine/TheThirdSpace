@@ -74,7 +74,7 @@ export const demoEvents: Event[] = [
     title: 'Fresh pasta from scratch',
     description: 'Flour on every surface, three sauces, and you eat what you make.',
     type: 'Food & Drink',
-    imageUrl: photo('photo-1504674900247-0877df9cc836'),
+    imageUrl: photo('photo-1551183053-bf91a1d81141'),
     organizer: { name: 'Marco Rossi' },
     startsAt: at(4, 18, 30),
     durationMinutes: 150,
