@@ -1,114 +1,85 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import Avatar from './Avatar';
+
 import { dataService } from '../Backend/firebase';
+import { Color, Type } from '../constants/design';
+import { useAuth } from '../lib/auth';
+import { useTaste } from '../lib/taste';
 import type { Attendee } from '../lib/types';
+import Avatar from './Avatar';
 
 /**
- * Who else is going.
+ * Who else is going, with anyone you have met before at the front.
  *
- * Previously only the organizer could see the attendee list, but seeing that
- * people are already coming — and who — is one of the strongest reasons
- * somebody commits. An empty-looking event reads as an event nobody wants.
- *
- * Only confirmed attendees are shown. Pending requests and waitlisted people
- * are the organizer's business, not public information.
+ * Only confirmed people are shown: who has asked and who is waiting is between
+ * them and the host. Every face opens that person's page.
  */
+const MOST = 14;
 
-const MAX_VISIBLE = 8;
-
-export default function AttendeeStrip({
-  eventId,
-  totalGoing,
-  onMessage,
-}: {
-  eventId: string;
-  totalGoing: number;
-  /** Present when the viewer is allowed to start a conversation. */
-  onMessage?: (uid: string, name: string) => void;
-}) {
-  const [attendees, setAttendees] = useState<Attendee[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function AttendeeStrip({ eventId, version }: { eventId: string; version?: string }) {
+  const { user } = useAuth();
+  const { met } = useTaste();
+  const [people, setPeople] = useState<Attendee[]>([]);
 
   useEffect(() => {
+    if (!user) return;
     let active = true;
-
     dataService
       .getEventParticipants(eventId, 'confirmed')
-      .then((list) => {
-        if (active) setAttendees(list);
-      })
-      .catch(() => {
-        // A failed read should hide the strip, not break the page.
-        if (active) setAttendees([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
+      .then((list) => active && setPeople(list))
+      // A failed read hides the strip rather than breaking the page.
+      .catch(() => active && setPeople([]));
     return () => {
       active = false;
     };
-  }, [eventId]);
+    // `version` changes when the viewer joins or leaves.
+  }, [eventId, user, version]);
 
-  // Nothing useful to show while loading or when nobody has joined; the
-  // headline count above already says "0 going".
-  if (loading || attendees.length === 0) return null;
+  if (!people.length) return null;
 
-  const visible = attendees.slice(0, MAX_VISIBLE);
-  const overflow = Math.max(totalGoing, attendees.length) - visible.length;
+  const known = people.filter((person) => met.has(person.uid) && person.uid !== user?.uid);
+  const ordered = [...known, ...people.filter((person) => !known.includes(person))];
 
   return (
-    <View style={styles.wrap}>
-      <Text style={styles.heading}>Who&apos;s going</Text>
-
-      <View style={styles.row}>
-        {visible.map((attendee) => (
-          <Pressable
-            key={attendee.uid}
-            style={styles.person}
-            disabled={!onMessage}
-            onPress={() => onMessage?.(attendee.uid, attendee.name)}
-          >
-            <Avatar
-              uid={attendee.uid}
-              name={attendee.name}
-              photoURL={attendee.photoURL}
-              size={44}
-            />
-            <Text style={styles.name} numberOfLines={1}>
-              {attendee.name?.split(' ')[0] || 'Guest'}
-            </Text>
-          </Pressable>
-        ))}
-
-        {overflow > 0 && (
-          <View style={styles.person}>
-            <View style={styles.overflowBubble}>
-              <Text style={styles.overflowText}>+{overflow}</Text>
-            </View>
-            <Text style={styles.name}>more</Text>
-          </View>
-        )}
-      </View>
+    <View style={{ gap: 12 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+        {ordered.slice(0, MOST).map((person) => {
+          const isKnown = known.includes(person);
+          const name = person.uid === user?.uid ? 'You' : person.name.split(' ')[0];
+          return (
+            <Pressable
+              key={person.uid}
+              onPress={() =>
+                router.push({ pathname: '/organizer_info', params: { uid: person.uid, name: person.name } })
+              }
+              accessibilityRole="link"
+              accessibilityLabel={`${person.name}${isKnown ? ', you’ve met' : ''}`}
+              style={({ pressed }) => [styles.person, pressed && { opacity: 0.7 }]}
+            >
+              <View style={[styles.face, isKnown && { borderColor: Color.coral }]}>
+                <Avatar uid={person.uid} name={person.name} photoURL={person.photoURL} size={46} />
+              </View>
+              <Text style={[Type.caption, { color: isKnown ? Color.coralInk : Color.text2 }]} numberOfLines={1}>
+                {name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {known.length > 0 && (
+        <Text style={[Type.small, { color: Color.coralInk }]}>
+          {known.length === 1
+            ? `You’ve been to something with ${known[0].name.split(' ')[0]} before.`
+            : `You’ve been to something with ${known.length} of them before.`}
+        </Text>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { marginBottom: 18 },
-  heading: { fontSize: 15, fontWeight: '700', color: '#111827', marginBottom: 10 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
-  person: { alignItems: 'center', width: 52 },
-  name: { fontSize: 11, color: '#6b7280', marginTop: 5, fontWeight: '600' },
-  overflowBubble: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#f3f4f6',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  overflowText: { fontSize: 13, fontWeight: '700', color: '#4b5563' },
+  row: { gap: 12 },
+  person: { width: 58, alignItems: 'center', gap: 5 },
+  face: { padding: 3, borderRadius: 30, borderWidth: 2.5, borderColor: 'transparent' },
 });

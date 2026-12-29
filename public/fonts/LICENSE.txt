@@ -1,0 +1,8 @@
+Inter (c) The Inter Project Authors — https://github.com/rsms/inter
+Space Grotesk (c) The Space Grotesk Project Authors — https://github.com/floriankarsten/space-grotesk
+
+Both are licensed under the SIL Open Font License, Version 1.1
+(https://openfontlicense.org). The files here are the unmodified variable
+woff2 builds distributed by Fontsource, served from this site rather than
+from Google Fonts so that reading a page does not send a visitor's address to
+a third party.

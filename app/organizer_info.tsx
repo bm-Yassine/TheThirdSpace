@@ -1,338 +1,170 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  StyleSheet,
-  ActivityIndicator,
-} from 'react-native';
-import { ArrowLeft, Calendar, History } from 'lucide-react-native';
+import React, { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+
 import { dataService } from '../Backend/firebase';
-import { formatEventDate, formatEventTime, byStartAscending, byStartDescending, hasEventEnded } from '../lib/eventTime';
-import type { Rating, ReputationSummary } from '../lib/types';
-import { useAuth } from '../lib/auth';
-import Avatar from '../components/Avatar';
-import QualityBadge from '../components/QualityBadge';
+import EventRow from '../components/EventRow';
+import { PersonHeader, Praise } from '../components/PersonSummary';
+import ReportDialog from '../components/ReportDialog';
+import StampRow from '../components/StampRow';
+import Button from '../components/ui/Button';
+import { Tag } from '../components/ui/Chip';
+import Enter from '../components/ui/Enter';
+import Screen, { Empty, Loading, Section } from '../components/ui/Screen';
+import { Color, Type } from '../constants/design';
 import { showAlert } from '../lib/alert';
+import { useAuth } from '../lib/auth';
+import { ensureConfirmedEmail } from '../lib/confirmEmail';
+import { setBlockedUserIds } from '../lib/eventFeed';
+import { useTaste } from '../lib/taste';
+import { categoryByLabel } from '../lib/taxonomy';
+import { usePerson } from '../lib/usePerson';
 
-type Organizer = {
-  uid?: string;
-  name: string;
-  avatar?: string;
-  photoURL?: string | null;
-  email?: string;
-  bio?: string;
-  stats?: {
-    eventsJoined?: number;
-    eventsCreated?: number;
-    rating?: number;
-  };
-};
+/**
+ * Anybody's page: what they have put on, where they have been, and what the
+ * people who met them say.
+ *
+ * For every member, not only hosts. Knowing who will be there is most of what
+ * makes a room full of strangers easy to walk into.
+ */
+export default function PersonScreen() {
+  const params = useLocalSearchParams<{ uid?: string; name?: string; organizerUid?: string; organizerName?: string }>();
+  // The second pair is what older links and notifications carry.
+  const uid = String(params.uid || params.organizerUid || '');
+  const { user, initializing } = useAuth();
+  const { met } = useTaste();
+  const person = usePerson(user ? uid : '');
+  const [reporting, setReporting] = useState(false);
 
-type ActivityStub = {
-  id: string;
-  title: string;
-  date: string;
-  time: string;
-  attendees: number;
-};
-
-export default function OrganizerInfoScreen() {
-  const { user: currentUser } = useAuth();
-  const params = useLocalSearchParams();
-  const organizerUid = params.organizerUid as string;
-  const organizerName = params.organizerName as string;
-  
-  const [organizer, setOrganizer] = useState<Organizer>({
-    uid: organizerUid || undefined,
-    name: organizerName || 'Unknown Organizer',
-  });
-  const [upcomingActivities, setUpcomingActivities] = useState<ActivityStub[]>([]);
-  const [pastActivities, setPastActivities] = useState<ActivityStub[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [reputation, setReputation] = useState<ReputationSummary | null>(null);
-  const [ratings, setRatings] = useState<Rating[]>([]);
-
-  useEffect(() => {
-    loadOrganizerData();
-  }, [organizerUid]);
-
-  const loadOrganizerData = async () => {
-    const targetUid = organizerUid || '';
-    if (!targetUid && !organizerName) {
-      setLoading(false);
-      return;
-    }
-
-    try {
-      let profile = targetUid ? await dataService.getUserProfile(targetUid) : null;
-      if (!profile && organizerName) {
-        profile = await dataService.getUserByDisplayName(organizerName);
-      }
-
-      if (profile) {
-        setOrganizer({
-          uid: profile.uid,
-          name: profile.displayName || 'Unknown Organizer',
-          photoURL: profile.photoURL,
-          bio: profile.bio || 'Hi! I\'m an event organizer passionate about bringing people together for amazing experiences.',
-          stats: profile.stats,
-        });
-
-        const [events, reputationSummary, receivedRatings] = await Promise.all([
-          dataService.getEvents({ organizerId: profile.uid }),
-          dataService.getReputation(profile.uid!).catch(() => null),
-          dataService.getUserRatings(profile.uid!).catch(() => [] as Rating[]),
-        ]);
-        setReputation(reputationSummary);
-        setRatings(receivedRatings);
-
-        const toStub = (event: any) => ({
-          id: String(event.id),
-          title: event.title || 'Untitled Event',
-          date: formatEventDate(event),
-          time: formatEventTime(event),
-          attendees: Number(event.attendees || 0),
-        });
-
-        setUpcomingActivities(
-          (events as any[]).filter((e) => !hasEventEnded(e)).sort(byStartAscending).map(toStub)
-        );
-        setPastActivities(
-          (events as any[]).filter((e) => hasEventEnded(e)).sort(byStartDescending).map(toStub)
-        );
-      } else {
-        setOrganizer((prev) => ({
-          ...prev,
-          uid: organizerUid || prev.uid,
-          name: organizerName || prev.name,
-        }));
-      }
-    } catch (error) {
-      console.error('Error loading organizer profile:', error);
-      showAlert('Error', 'Failed to load organizer profile.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const topQualities = useMemo(() => {
-    if (!reputation?.qualityCounts) return [] as [string, number][];
-    return Object.entries(reputation.qualityCounts)
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 4);
-  }, [reputation]);
-
-  const handleActivityClick = (activity: ActivityStub) => {
-    router.push({
-      pathname: '/activity_detail',
-      params: { eventId: activity.id.toString() },
-    });
-  };
-
-  if (loading) {
+  if (!initializing && !user) {
     return (
-      <View style={[styles.screen, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color="#6366f1" />
-      </View>
+      <Screen back>
+        <Empty
+          icon="person"
+          title="Sign in to see who’s who"
+          body="People’s pages are only for other members."
+          action={<Button title="Sign in" onPress={() => router.push('/login')} />}
+        />
+      </Screen>
+    );
+  }
+  if (initializing || person.loading) {
+    return (
+      <Screen back>
+        <Loading />
+      </Screen>
     );
   }
 
+  const name = person.profile?.displayName || String(params.name || params.organizerName || 'Someone');
+  const first = name.split(' ')[0];
+  const you = uid === user?.uid;
+  if (!person.profile && !person.hosted.length && !person.hosting.length && !person.attended.length) {
+    return (
+      <Screen back>
+        <Empty icon="person" title="Nobody here" body="This person may have closed their account." />
+      </Screen>
+    );
+  }
+
+  const earned = person.stamps.filter((stamp) => stamp.earned);
+  const block = () =>
+    showAlert(`Block ${first}?`, 'You won’t see their activities or hear from them. They aren’t told.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Block',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await dataService.blockUser(uid);
+            setBlockedUserIds(await dataService.getBlockedUserIds());
+            router.replace('/home');
+          } catch {
+            showAlert('That didn’t work', 'Try again in a moment.');
+          }
+        },
+      },
+    ]);
+
   return (
-    <View style={styles.screen}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.iconBtn}>
-          <ArrowLeft size={22} color="#111827" />
-        </Pressable>
-        <Text style={styles.h2}>Organizer Profile</Text>
-      </View>
-
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }}>
-        {/* Organizer info */}
-        <View style={styles.section}>
-          <View style={styles.rowCenter}>
-            <Avatar
-              uid={organizer.uid}
-              name={organizer.name}
-              photoURL={(organizer as any).photoURL}
-              size={62}
-            />
-            <View>
-              <Text style={styles.h3}>{organizer.name}</Text>
-              <Text style={styles.subtle}>Event Organizer</Text>
-            </View>
-          </View>
-
-          <View style={styles.statsRow}>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{organizer.stats?.eventsCreated || 0}</Text>
-              <Text style={styles.statLabel}>Events</Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{organizer.stats?.eventsJoined || 0}</Text>
-              <Text style={styles.statLabel}>Participated</Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>
-                {reputation?.averageStars ? reputation.averageStars.toFixed(1) : '—'}
-              </Text>
-              <Text style={styles.statLabel}>Rating</Text>
-            </View>
-          </View>
-
-          {/* Bio */}
-          {organizer.bio && (
-            <View style={{ marginTop: 8 }}>
-              <Text style={styles.h4}>About</Text>
-              <Text style={styles.body}>
-                {organizer.bio}
-              </Text>
-            </View>
-          )}
-
-          {/* Reputation, aggregated from real ratings */}
-          <View style={{ marginTop: 14 }}>
-            <Text style={styles.h4}>Reputation</Text>
-
-            {!reputation || reputation.ratingCount === 0 ? (
-              <Text style={[styles.subtle, { marginTop: 6 }]}>
-                No ratings yet. Reputation appears once attendees rate an event that has
-                finished.
-              </Text>
-            ) : (
-              <>
-                <Text style={[styles.subtle, { marginTop: 6 }]}>
-                  {reputation.averageStars.toFixed(1)} average from {reputation.ratingCount} rating
-                  {reputation.ratingCount === 1 ? '' : 's'}
-                </Text>
-
-                <View style={styles.qualityWrap}>
-                  {topQualities.map(([label, count]) => (
-                    <QualityBadge key={label} qualityKey={label} count={count} />
-                  ))}
-                </View>
-              </>
-            )}
-          </View>
-        </View>
-
-        {/* Upcoming Activities */}
-        <View style={[styles.section, styles.divider]}>
-          <View style={styles.sectionHeader}>
-            <Calendar size={18} color="#6b7280" />
-            <Text style={styles.h4}>Upcoming Activities</Text>
-          </View>
-
-          <View style={{ gap: 10 }}>
-            {upcomingActivities.length === 0 && (
-              <Text style={styles.subtle}>No upcoming activities yet.</Text>
-            )}
-            {upcomingActivities.map((a) => (
-              <Pressable key={a.id} onPress={() => handleActivityClick(a)} style={styles.card}>
-                <Text style={styles.cardTitle}>{a.title}</Text>
-                <Text style={styles.subtle}>{a.date} • {a.time}</Text>
-                <Text style={styles.meta}>{a.attendees} attendees</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        {/* Past Activities */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <History size={18} color="#6b7280" />
-            <Text style={styles.h4}>Past Activities</Text>
-          </View>
-
-          <View style={{ gap: 10 }}>
-            {pastActivities.length === 0 && (
-              <Text style={styles.subtle}>No past activities yet.</Text>
-            )}
-            {pastActivities.map((a) => (
-              <Pressable key={a.id} onPress={() => handleActivityClick(a)} style={styles.card}>
-                <Text style={styles.cardTitle}>{a.title}</Text>
-                <Text style={styles.subtle}>{a.date} • {a.time}</Text>
-                <Text style={styles.meta}>{a.attendees} attendees</Text>
-              </Pressable>
-            ))}
-          </View>
-
-          {!!organizer.uid && organizer.uid !== currentUser?.uid && (
-            <Pressable
-              style={styles.messageBtn}
-              onPress={() =>
-                router.push({
-                  pathname: '/chats',
-                  params: { otherUserId: organizer.uid },
-                })
+    <Screen
+      back
+      footer={
+        you ? undefined : (
+          <Button
+            title={`Write to ${first}`}
+            icon="chat"
+            onPress={async () => {
+              if (await ensureConfirmedEmail('write to someone')) {
+                router.push({ pathname: '/chats', params: { otherUserId: uid } });
               }
-            >
-              <Text style={styles.messageBtnText}>Message Organizer</Text>
-            </Pressable>
-          )}
-        </View>
-      </ScrollView>
-    </View>
+            }}
+          />
+        )
+      }
+    >
+      <Enter style={{ gap: 26 }}>
+        <PersonHeader person={person} uid={uid} name={name} photoURL={person.profile?.photoURL} />
+
+        {(met.has(uid) || !!person.profile?.bio || !!person.profile?.interests?.length) && (
+          <View style={{ gap: 12 }}>
+            {met.has(uid) && !you && <Tag label="You’ve met" icon="people" hue="coral" />}
+            {!!person.profile?.bio && <Text style={[Type.body, { color: Color.text2 }]}>{person.profile.bio}</Text>}
+            <View style={styles.wrap}>
+              {person.profile?.interests?.map((interest) => (
+                <Tag key={interest} label={interest} icon={categoryByLabel(interest)?.icon} />
+              ))}
+            </View>
+          </View>
+        )}
+
+        <Praise person={person} title={`What people say about ${first}`} />
+
+        {person.hosting.length > 0 && (
+          <Section title="Putting on" count={person.hosting.length}>
+            {person.hosting.map((event) => (
+              <EventRow key={event.id} event={event} status={`${Number(event.attendees || 0)} going`} hue="mint" />
+            ))}
+          </Section>
+        )}
+        {earned.length > 0 && (
+          <Section title="Stamps" count={earned.length}>
+            <StampRow stamps={earned} />
+          </Section>
+        )}
+        {person.attended.length > 0 && (
+          <Section title="Been to" count={person.attended.length}>
+            {person.attended.slice(0, 20).map((event) => (
+              <EventRow key={event.id} event={event} />
+            ))}
+          </Section>
+        )}
+        {person.hosted.length > 0 && (
+          <Section title="Hosted" count={person.hosted.length}>
+            {person.hosted.slice(0, 20).map((event) => (
+              <EventRow key={event.id} event={event} status={`${Number(event.attendees || 0)} came`} />
+            ))}
+          </Section>
+        )}
+        {!person.attended.length && !person.hosted.length && (
+          <Text style={[Type.body, { color: Color.text2, textAlign: 'center' }]}>
+            {you ? 'Your history starts with the first one.' : `${first} is new here. Somebody has to be their first hello.`}
+          </Text>
+        )}
+
+        {!you && (
+          <View style={styles.safety}>
+            <Button title="Report" icon="flag" variant="quiet" size="sm" onPress={() => setReporting(true)} />
+            <Button title={`Block ${first}`} icon="ban" variant="quiet" size="sm" onPress={block} />
+          </View>
+        )}
+      </Enter>
+      <ReportDialog visible={reporting} onClose={() => setReporting(false)} targetType="user" targetId={uid} targetLabel={first} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  qualityWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  screen: { flex: 1, backgroundColor: '#fff' },
-  header: {
-    paddingHorizontal: 16, paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb',
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-  },
-  iconBtn: { padding: 6, borderRadius: 999 },
-  h2: { fontSize: 18, fontWeight: '700', color: '#111827' },
-  h3: { fontSize: 16, fontWeight: '600', color: '#111827' },
-  h4: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  subtle: { fontSize: 12, color: '#6b7280' },
-  body: { fontSize: 13, color: '#374151', lineHeight: 18 },
-
-  section: { paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb' },
-  divider: { },
-
-  rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
-  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#e5e7eb', alignItems: 'center', justifyContent: 'center' },
-
-  statsRow: {
-    marginTop: 8, flexDirection: 'row', justifyContent: 'space-between',
-    borderWidth: StyleSheet.hairlineWidth, borderColor: '#e5e7eb', borderRadius: 10,
-    paddingVertical: 10, paddingHorizontal: 12,
-  },
-  statItem: { alignItems: 'center', flex: 1 },
-  statValue: { fontWeight: '700', color: '#111827' },
-  statLabel: { fontSize: 12, color: '#6b7280', marginTop: 2 },
-
-  qualityCard: {
-    padding: 12, borderRadius: 10, flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  qualityBlue: { backgroundColor: '#eff6ff' },
-  qualityGreen: { backgroundColor: '#ecfdf5' },
-  qualityEmoji: { fontSize: 18, marginRight: 8 },
-  qualityText: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  qualityMeta: { fontSize: 12, color: '#6b7280' },
-
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  card: { borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 12, padding: 12, backgroundColor: '#fff' },
-  cardTitle: { fontSize: 15, fontWeight: '600', color: '#111827', marginBottom: 2 },
-  meta: { fontSize: 12, color: '#9ca3af', marginTop: 2 },
-  messageBtn: {
-    marginTop: 14,
-    backgroundColor: '#111827',
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  messageBtnText: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 14,
-  },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  safety: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap' },
 });

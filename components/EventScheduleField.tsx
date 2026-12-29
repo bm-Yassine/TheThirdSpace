@@ -1,18 +1,19 @@
 import React, { useMemo, useRef } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { Color, Radius, Type } from '../constants/design';
+import { Choice } from './ui/Chip';
+import { eased } from './ui/web';
 
 /**
- * Cross-platform date/time/duration picker.
+ * Choosing a day, a time and how long.
  *
- * Deliberately built from plain views rather than a native picker module:
- * this app ships to web, iOS and Android from one codebase, and
- * @react-native-community/datetimepicker has no web implementation. Scrollable
- * chips also suit the domain — events are almost always within the next
- * couple of months.
+ * Built from plain views because the usual native picker has no web version.
+ * A row of days suits the job anyway: almost everything is in the next few
+ * weeks.
  */
-
 const DAYS_AHEAD = 90;
-const MINUTE_STEP = 15;
+const STEP = 15;
 
 export type EventSchedule = {
   /** Local calendar day, `YYYY-MM-DD`. */
@@ -22,32 +23,36 @@ export type EventSchedule = {
   durationMinutes: number;
 };
 
-const DURATION_OPTIONS = [
-  { label: '30m', minutes: 30 },
-  { label: '1h', minutes: 60 },
-  { label: '1h30', minutes: 90 },
-  { label: '2h', minutes: 120 },
-  { label: '3h', minutes: 180 },
-  { label: '4h', minutes: 240 },
+const LENGTHS = [
+  { label: '30 min', minutes: 30 },
+  { label: '1 h', minutes: 60 },
+  { label: '1 h 30', minutes: 90 },
+  { label: '2 h', minutes: 120 },
+  { label: '3 h', minutes: 180 },
+  { label: '4 h', minutes: 240 },
   { label: 'All day', minutes: 480 },
 ];
 
+const two = (value: number) => String(value).padStart(2, '0');
+
 export const toDateKey = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate()
-  ).padStart(2, '0')}`;
+  `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 
-/** Rounds up to the next quarter hour — a sensible default start time. */
+export const toTimeKey = (date: Date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
+
+/** Tomorrow evening: when most things people put up here will be. */
 export const defaultSchedule = (): EventSchedule => {
-  const now = new Date();
-  now.setMinutes(now.getMinutes() + MINUTE_STEP, 0, 0);
-  now.setMinutes(Math.ceil(now.getMinutes() / MINUTE_STEP) * MINUTE_STEP, 0, 0);
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  date.setHours(19, 0, 0, 0);
+  return { date: toDateKey(date), time: toTimeKey(date), durationMinutes: 120 };
+};
 
-  return {
-    date: toDateKey(now),
-    time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
-    durationMinutes: 120,
-  };
+const at = (time: string, plusMinutes = 0) => {
+  const [hour, minute] = time.split(':').map(Number);
+  const date = new Date();
+  date.setHours(hour, minute + plusMinutes, 0, 0);
+  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 };
 
 export default function EventScheduleField({
@@ -57,179 +62,125 @@ export default function EventScheduleField({
   value: EventSchedule;
   onChange: (next: EventSchedule) => void;
 }) {
-  const timeScrollRef = useRef<ScrollView>(null);
-  // The default start time is the next quarter hour, which sits far down a
-  // 96-slot list. Without scrolling to it the picker opens on 12:00 AM and the
-  // user has to hunt for the time that is already selected.
-  const hasScrolledToSelection = useRef(false);
-
-  /**
-   * Scrolls the selected chip into view as soon as it reports its position.
-   * Chip widths vary with the locale's time format, so the offset has to come
-   * from layout rather than being calculated from a fixed width.
-   */
-  const onTimeChipLayout = (slot: string, x: number) => {
-    if (hasScrolledToSelection.current || slot !== value.time) return;
-    hasScrolledToSelection.current = true;
-    timeScrollRef.current?.scrollTo({ x: Math.max(x - 24, 0), animated: false });
-  };
-
   const days = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-
     return Array.from({ length: DAYS_AHEAD }, (_, offset) => {
       const date = new Date(today);
       date.setDate(today.getDate() + offset);
       return {
         key: toDateKey(date),
-        weekday: date.toLocaleDateString(undefined, { weekday: 'short' }),
-        dayNumber: date.getDate(),
+        name:
+          offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : date.toLocaleDateString(undefined, { weekday: 'short' }),
+        number: date.getDate(),
         month: date.toLocaleDateString(undefined, { month: 'short' }),
-        label: offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : null,
       };
     });
   }, []);
 
-  const times = useMemo(() => {
-    const slots: string[] = [];
-    for (let hour = 0; hour < 24; hour += 1) {
-      for (let minute = 0; minute < 60; minute += MINUTE_STEP) {
-        slots.push(`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`);
-      }
-    }
-    return slots;
-  }, []);
+  // From six in the morning round to a quarter to six: nobody scrolls past the
+  // small hours to get to lunch.
+  const times = useMemo(
+    () =>
+      Array.from({ length: (24 * 60) / STEP }, (_, slot) => {
+        const minutes = (slot * STEP + 6 * 60) % (24 * 60);
+        return `${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
+      }),
+    []
+  );
 
-  const formatTimeLabel = (slot: string) => {
-    const [hour, minute] = slot.split(':').map(Number);
-    const date = new Date();
-    date.setHours(hour, minute, 0, 0);
-    return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const dayRow = useRef<ScrollView>(null);
+  const timeRow = useRef<ScrollView>(null);
+  const brought = useRef({ day: '', time: '' });
+  // Widths depend on the language, so where to scroll to comes from layout.
+  const bring = (kind: 'day' | 'time', key: string, x: number) => {
+    if (brought.current[kind] === key) return;
+    brought.current[kind] = key;
+    (kind === 'day' ? dayRow : timeRow).current?.scrollTo({ x: Math.max(0, x - 60), animated: false });
   };
 
-  const endLabel = useMemo(() => {
-    const [hour, minute] = value.time.split(':').map(Number);
-    if (Number.isNaN(hour)) return '';
-    const end = new Date();
-    end.setHours(hour, minute + value.durationMinutes, 0, 0);
-    return end.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  }, [value.time, value.durationMinutes]);
-
   return (
-    <View style={{ gap: 16 }}>
-      <View>
-        <Text style={styles.subLabel}>Date</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {days.map((day) => {
-            const selected = day.key === value.date;
-            return (
-              <Pressable
-                key={day.key}
-                onPress={() => onChange({ ...value, date: day.key })}
-                style={[styles.dayChip, selected && styles.chipSelected]}
-              >
-                <Text style={[styles.dayWeekday, selected && styles.chipTextSelected]}>
-                  {day.label || day.weekday}
-                </Text>
-                <Text style={[styles.dayNumber, selected && styles.chipTextSelected]}>
-                  {day.dayNumber}
-                </Text>
-                <Text style={[styles.dayMonth, selected && styles.chipTextSelected]}>{day.month}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+    <View style={{ gap: 14 }}>
+      <ScrollView ref={dayRow} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+        {days.map((day) => {
+          const on = day.key === value.date;
+          const ink = on ? Color.onIndigo : Color.text;
+          return (
+            <Pressable
+              key={day.key}
+              onPress={() => onChange({ ...value, date: day.key })}
+              onLayout={({ nativeEvent }) => on && bring('day', day.key, nativeEvent.layout.x)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={`${day.name} ${day.number} ${day.month}`}
+              style={({ pressed }) => [styles.day, eased, on && styles.on, pressed && { transform: [{ scale: 0.95 }] }]}
+            >
+              <Text style={[Type.caption, { color: on ? ink : Color.text2 }]}>{day.name}</Text>
+              <Text style={[Type.number, { color: ink }]}>{day.number}</Text>
+              <Text style={[Type.caption, { color: on ? ink : Color.text2 }]}>{day.month}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
-      <View>
-        <Text style={styles.subLabel}>Start time</Text>
-        <ScrollView
-          ref={timeScrollRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          {times.map((slot) => {
-            const selected = slot === value.time;
-            return (
-              <Pressable
-                key={slot}
-                onPress={() => onChange({ ...value, time: slot })}
-                onLayout={(event) => onTimeChipLayout(slot, event.nativeEvent.layout.x)}
-                style={[styles.timeChip, selected && styles.chipSelected]}
-              >
-                <Text style={[styles.timeText, selected && styles.chipTextSelected]}>
-                  {formatTimeLabel(slot)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+      <ScrollView ref={timeRow} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+        {times.map((slot) => {
+          const on = slot === value.time;
+          return (
+            <Pressable
+              key={slot}
+              onPress={() => onChange({ ...value, time: slot })}
+              onLayout={({ nativeEvent }) => on && bring('time', slot, nativeEvent.layout.x)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={`Starts at ${at(slot)}`}
+              style={({ pressed }) => [styles.time, eased, on && styles.on, pressed && { transform: [{ scale: 0.95 }] }]}
+            >
+              <Text style={[Type.smallStrong, { color: on ? Color.onIndigo : Color.text }]}>{at(slot)}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
-      <View>
-        <Text style={styles.subLabel}>Duration</Text>
-        <View style={styles.wrapRow}>
-          {DURATION_OPTIONS.map((option) => {
-            const selected = option.minutes === value.durationMinutes;
-            return (
-              <Pressable
-                key={option.minutes}
-                onPress={() => onChange({ ...value, durationMinutes: option.minutes })}
-                style={[styles.durationChip, selected && styles.chipSelected]}
-              >
-                <Text style={[styles.timeText, selected && styles.chipTextSelected]}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        {!!endLabel && <Text style={styles.summary}>Ends around {endLabel}</Text>}
+      <View style={styles.wrap}>
+        {LENGTHS.map((length) => (
+          <Choice
+            key={length.minutes}
+            label={length.label}
+            selected={value.durationMinutes === length.minutes}
+            onPress={() => onChange({ ...value, durationMinutes: length.minutes })}
+          />
+        ))}
       </View>
+      <Text style={[Type.small, { color: Color.text2 }]}>
+        {at(value.time)} to {at(value.time, value.durationMinutes)}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  subLabel: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 8 },
-  chipRow: { gap: 8, paddingRight: 8 },
-  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-
-  dayChip: {
-    width: 62,
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
+  row: { gap: 8 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  day: {
+    minWidth: 68,
     alignItems: 'center',
-    backgroundColor: '#fff',
+    gap: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: Radius.control,
+    borderWidth: 1,
+    borderColor: Color.lineStrong,
+    backgroundColor: Color.raised,
   },
-  dayWeekday: { fontSize: 10, color: '#6b7280', fontWeight: '600' },
-  dayNumber: { fontSize: 18, color: '#111827', fontWeight: '700', marginVertical: 1 },
-  dayMonth: { fontSize: 10, color: '#6b7280' },
-
-  timeChip: {
+  time: {
+    minHeight: 40,
+    justifyContent: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
+    borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
-    backgroundColor: '#fff',
+    borderColor: Color.lineStrong,
+    backgroundColor: Color.raised,
   },
-  durationChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    backgroundColor: '#fff',
-  },
-  timeText: { fontSize: 13, color: '#374151', fontWeight: '600' },
-
-  chipSelected: { backgroundColor: '#111827', borderColor: '#111827' },
-  chipTextSelected: { color: '#fff' },
-
-  summary: { fontSize: 12, color: '#6b7280', marginTop: 8 },
+  on: { backgroundColor: Color.indigo, borderColor: Color.indigo },
 });

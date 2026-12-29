@@ -1,1303 +1,791 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  Image,
-  TouchableOpacity,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
   Animated,
+  Easing,
+  PanResponder,
   Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
   useWindowDimensions,
 } from 'react-native';
-import { router } from 'expo-router';
-import { dataService } from '../../Backend/firebase';
+import { router, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Color, Glass, Layout, Night, Radius, Space, Type, type Hue } from '../../constants/design';
 import { useAuth } from '../../lib/auth';
+import { createClipPlayer, type ClipPlayer } from '../../lib/clipPlayer';
 import { formatEventDateLabel, formatEventTimeRange } from '../../lib/eventTime';
-import { Event } from '../../lib/types';
-import { getCachedEventFeed, preloadEventFeed } from '../../lib/eventFeed';
-import EventAudioPlayer, { shouldStartMuted } from '../EventAudioPlayer';
+import { distanceToEvent, formatDistance } from '../../lib/geo';
+import { useReducedMotion } from '../../lib/motion';
+import { joinLabel, usePlaces } from '../../lib/places';
+import { rankEvents, type Reason, type ReasonKind, type ScoredEvent } from '../../lib/recommend';
+import { flushSignals, recordSignal } from '../../lib/signals';
+import { useFamiliarFaces, useTaste } from '../../lib/taste';
+import { categoryByLabel, expandInterests } from '../../lib/taxonomy';
+import type { Event } from '../../lib/types';
+import { useEventFeed } from '../../lib/useEventFeed';
+import { useForecasts } from '../../lib/useForecasts';
+import { useNearby } from '../../lib/useNearby';
 import Avatar from '../Avatar';
 import EmptyFeed from '../EmptyFeed';
-import EventMediaBackground from '../EventMediaBackground';
-import { rankEvents } from '../../lib/recommend';
-import { expandInterests } from '../../lib/taxonomy';
-import { recordSignal, flushSignals } from '../../lib/signals';
-import { useNearby } from '../../lib/useNearby';
-import {
-  ClockIcon,
-  PinIcon,
-  PeopleIcon,
-  HeartIcon,
-  CheckIcon,
-  PauseIcon,
-  PlayIcon,
-  SoundOnIcon,
-  SoundOffIcon,
-} from '../AppIcons';
-import { glassAccent, glassSurface } from '../Glass';
+import EventMediaBackground, { primaryMedia } from '../EventMediaBackground';
+import Icon, { type IconName } from '../Icon';
+import Button, { IconButton } from '../ui/Button';
+import Ring, { Loader } from '../ui/Ring';
+import { eased, web } from '../ui/web';
+import { useSixSeconds } from './useSixSeconds';
+import ViewSwitcher, { type ViewMode } from './ViewSwitcher';
 
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { showAlert } from '../../lib/alert';
-import { formatPrice } from '../../lib/money';
+/** As many as anyone will sit through, best first. */
+const MOST = 20;
 
-interface DiscoverViewProps {
-  currentIndex: number;
-  setCurrentIndex: (index: number) => void;
-  viewMode: 'discover' | 'cards' | 'map';
-  setViewMode: (mode: 'discover' | 'cards' | 'map') => void;
-}
+const REASON_LOOK: Record<ReasonKind, { icon: IconName; hue: Hue }> = {
+  people: { icon: 'people', hue: 'coral' },
+  interest: { icon: 'heart', hue: 'indigo' },
+  personality: { icon: 'sparkle', hue: 'indigo' },
+  weather: { icon: 'sun', hue: 'mint' },
+  near: { icon: 'near', hue: 'mint' },
+  soon: { icon: 'clock', hue: 'coral' },
+  filling: { icon: 'people', hue: 'coral' },
+  rated: { icon: 'star', hue: 'indigo' },
+  free: { icon: 'ticket', hue: 'mint' },
+};
 
-export default function DiscoverView({ currentIndex, setCurrentIndex, viewMode, setViewMode }: DiscoverViewProps) {
+const wrap = (value: number, length: number) => ((value % length) + length) % length;
+
+/**
+ * One activity at a time, each with the whole screen, its picture and its song
+ * for six seconds.
+ *
+ * The order is the app's to choose — interests, personality, weather, distance,
+ * who is going — and every activity says why it was picked. Arranging things
+ * yourself is what Cards is for.
+ */
+export default function DiscoverView({
+  startAt,
+  onIndex,
+  viewMode,
+  setViewMode,
+}: {
+  /** Which activity to open on, kept while looking at another view. */
+  startAt: number;
+  onIndex: (index: number) => void;
+  viewMode: ViewMode;
+  setViewMode: (mode: ViewMode) => void;
+}) {
   const insets = useSafeAreaInsets();
-  const goToLogin = () => {
-    if (Platform.OS === 'web') {
-      router.push('/login');
-      return;
-    }
-    showAlert('Login Required', 'Please sign in to continue.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign In', onPress: () => router.push('/login') },
-    ]);
-  };
-
-  const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions();
-  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
-  const PAGE_HEIGHT = viewportHeight ?? SCREEN_HEIGHT;
-  const scrollViewRef = useRef<ScrollView>(null);
-  const autoScrollTimer = useRef<any>(null);
-  const initialEvents = getCachedEventFeed()?.slice(0, 15) ?? [];
-  const [events, setEvents] = useState<Event[]>(initialEvents);
-  const [loading, setLoading] = useState(initialEvents.length === 0);
-  const [isAutoScrolling, setIsAutoScrolling] = useState(true);
-  const [isMuted, setIsMuted] = useState(shouldStartMuted);
-  const { user, profile } = useAuth();
-  const isLoggedIn = !!user;
+  const { width } = useWindowDimensions();
+  const wide = width >= Layout.wide;
+  const reduced = useReducedMotion();
+  const { profile } = useAuth();
+  const { events, loading, failed, retry } = useEventFeed();
   const nearby = useNearby();
-  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
-  const [joinedIds, setJoinedIds] = useState<Set<string>>(new Set());
-  const [showConfetti, setShowConfetti] = useState(false);
-  const [showHeart, setShowHeart] = useState(false);
-  const confettiAnimation = useRef(new Animated.Value(0)).current;
-  const heartAnimation = useRef(new Animated.Value(0)).current;
-  const marqueeAnimation = useRef(new Animated.Value(0)).current;
-  const marqueeLoopRef = useRef<any>(null);
-  const [audioTickerViewportWidth, setAudioTickerViewportWidth] = useState(0);
-  const [audioTickerTextWidth, setAudioTickerTextWidth] = useState(0);
+  const taste = useTaste();
+  const weatherFor = useForecasts(events);
+  const familiarCount = useFamiliarFaces(events, taste.met);
 
-  /**
-   * Discover is ordered, not filtered — filtering lives on Cards. The ranker
-   * weighs interests, distance, timing, social proof, organizer reputation and
-   * price, and returns a reason per event so a card can say why it is here.
-   */
-  const ranked = useMemo(
+  const ranked = useMemo<ScoredEvent[]>(
     () =>
       rankEvents(events, {
         // Widened through the taxonomy: someone who picked "Music" should
-        // match an event tagged only "Live Music".
+        // match something tagged only "Live Music".
         interests: expandInterests(profile?.interests || []),
+        personality: profile?.personality,
         coords: nearby.coords,
         now: new Date(),
-        seenEventIds: undefined,
-      }),
-    [events, profile?.interests, nearby.coords]
+        affinityTags: taste.affinityTags,
+        pastTypes: taste.pastTypes,
+        typicalSpend: taste.typicalSpend,
+        weatherFor,
+        familiarCount,
+      }).slice(0, MOST),
+    [events, profile?.interests, profile?.personality, nearby.coords, taste, weatherFor, familiarCount]
   );
 
-  const orderedEvents = useMemo(() => ranked.map((r) => r.event), [ranked]);
-  const reasonFor = useCallback(
-    (eventId: string | number) =>
-      ranked.find((r) => String(r.event.id) === String(eventId))?.reasons ?? [],
-    [ranked]
-  );
-
-  const currentMusic = orderedEvents[currentIndex]?.music;
-  const currentMusicTitle = currentMusic?.title || 'Ambient Vibes';
   /**
-   * CC-BY obliges a visible credit wherever the track plays, and the feed is
-   * where it plays. The ticker already scrolls when its text overflows, so
-   * appending the credit costs no layout.
+   * Counts every turn, backwards and forwards, without going back to zero, so
+   * the last activity leads on to the first instead of rewinding past them all.
    */
-  const tickerText = currentMusic?.attribution
-    ? `${currentMusicTitle} · ${currentMusic.attribution}`
-    : currentMusicTitle;
-  const tickerOverflowDistance = Math.max(0, audioTickerTextWidth - audioTickerViewportWidth);
-  const shouldMarquee = !isMuted && tickerOverflowDistance > 2;
-  const marqueeTranslateX = marqueeAnimation.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -tickerOverflowDistance],
+  const [turn, setTurn] = useState(startAt);
+  const count = ranked.length;
+  const index = count ? wrap(turn, count) : 0;
+  const current = ranked[index];
+
+  const [height, setHeight] = useState(0);
+  const [position] = useState(() => new Animated.Value(0));
+  const settled = useRef(startAt);
+
+  // Better information arriving — a forecast, a location — reorders the list.
+  // Whatever is on screen stays there; only what comes after it changes.
+  const order = useRef<string[]>([]);
+  const list = useMemo(() => {
+    if (!count) return [];
+    const shownId = order.current[wrap(turn, order.current.length || 1)];
+    const at = ranked.findIndex((item) => String(item.event.id) === shownId);
+    const place = wrap(turn, count);
+    const next = [...ranked];
+    if (at >= 0 && at !== place) {
+      const [kept] = next.splice(at, 1);
+      next.splice(place, 0, kept);
+    }
+    order.current = next.map((item) => String(item.event.id));
+    return next;
+    // Not on every turn: moving through the list must not rearrange it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ranked, count]);
+
+  const showing = list[index] ?? current;
+
+  const go = useCallback(
+    (to: number, velocity = 0) => {
+      settled.current = to;
+      Animated.timing(position, {
+        toValue: to * height,
+        duration: reduced ? 0 : Math.max(200, 380 - Math.abs(velocity) * 90),
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+      setTurn(to);
+    },
+    [height, position, reduced]
+  );
+
+  useEffect(() => {
+    if (count) onIndex(index);
+  }, [index, count, onIndex]);
+
+  // ---- holding, pausing, and not running when nobody is looking
+
+  const [paused, setPaused] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const [focused, setFocused] = useState(true);
+  useEffect(() => setPaused(reduced), [reduced]);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => {
+        setFocused(false);
+        flushSignals();
+      };
+    }, [])
+  );
+
+  const progress = useSixSeconds({
+    turn,
+    running: focused && !paused && !holding && count > 1 && height > 0,
+    onDone: () => go(turn + 1),
   });
 
-  const controlTone: 'light' | 'dark' = currentIndex % 2 === 0 ? 'light' : 'dark';
-  const controlStrokeColor = controlTone === 'light' ? '#ffffff' : '#111827';
-  const controlContainerColor =
-    controlTone === 'light' ? 'rgba(0, 0, 0, 0.36)' : 'rgba(255, 255, 255, 0.58)';
-  const controlBorderColor =
-    controlTone === 'light' ? 'rgba(255, 255, 255, 0.22)' : 'rgba(17, 24, 39, 0.22)';
-  const controlActiveColor =
-    controlTone === 'light' ? 'rgba(255, 255, 255, 0.28)' : 'rgba(17, 24, 39, 0.18)';
-  const audioControlColor = '#ffffff';
-  const audioControlBorderColor = 'rgba(255, 255, 255, 0.42)';
+  // ---- the song
 
-  // Favorites and commitments follow the auth provider, which only reports a
-  // signed-out user once the persisted session has actually been checked.
+  const player = useRef<ClipPlayer | null>(null);
+  // A browser will not make a sound until the page has been touched.
+  const [sound, setSound] = useState(Platform.OS !== 'web');
   useEffect(() => {
-    if (!user) {
-      setFavoriteIds(new Set());
-      setJoinedIds(new Set());
-      return;
-    }
-
-    let active = true;
-    (async () => {
-      try {
-        const [favorites, commitments] = await Promise.all([
-          dataService.getUserFavorites(),
-          dataService.getUserCommitments(),
-        ]);
-        if (!active) return;
-        setFavoriteIds(new Set(favorites.map((id) => id.toString())));
-        setJoinedIds(
-          new Set(
-            commitments
-              .filter((commitment) => commitment.status !== 'declined')
-              .map((commitment) => String(commitment.eventId))
-          )
-        );
-      } catch {
-        if (!active) return;
-        setFavoriteIds(new Set());
-        setJoinedIds(new Set());
-      }
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [user]);
-
-  // Fetch events on mount, while using cached feed for fast first paint
-  useEffect(() => {
-    const cachedEvents = getCachedEventFeed();
-    if (cachedEvents?.length) {
-      setEvents(cachedEvents.slice(0, 15));
-      setLoading(false);
-    }
-
-    let isMounted = true;
-
-    const fetchEvents = async () => {
-      try {
-        const combinedEvents = await preloadEventFeed({ limit: 30, maxItems: 30 });
-        if (isMounted) {
-          setEvents(combinedEvents.slice(0, 15));
-        }
-      } catch (error) {
-        console.error('Error fetching events:', error);
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchEvents();
-
-    return () => {
-      isMounted = false;
-    };
+    player.current = createClipPlayer();
+    return () => player.current?.dispose();
   }, []);
 
-  // Auto-scroll every 7 seconds
-  // Log the card actually in view, with the score that put it there.
+  const clipOf = (event?: Event) =>
+    event?.music?.uri ? { uri: event.music.uri, start: event.music.startAtSeconds ?? 0 } : null;
+
+  const nowPlaying = clipOf(showing?.event);
+  const upNext = count > 1 ? clipOf(list[wrap(turn + 1, count)]?.event) : null;
   useEffect(() => {
-    const current = orderedEvents[currentIndex];
-    if (!current) return;
-    const scored = ranked.find((r) => String(r.event.id) === String(current.id));
-    recordSignal(String(current.id), 'impression', scored?.score, scored?.features);
-  }, [currentIndex, orderedEvents, ranked]);
-
-  useEffect(() => () => {
-    flushSignals();
-  }, []);
-
+    if (sound && focused && nowPlaying) player.current?.play(nowPlaying);
+    else player.current?.stop();
+    // By value: a new object every render is still the same song.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sound, focused, nowPlaying?.uri, nowPlaying?.start, turn]);
   useEffect(() => {
-    if (orderedEvents.length === 0 || !isAutoScrolling) {
-      if (autoScrollTimer.current) {
-        clearInterval(autoScrollTimer.current);
-      }
-      return;
-    }
+    if (!sound || !upNext) return;
+    // Once this one has started, so the two do not compete for the connection.
+    const timer = setTimeout(() => player.current?.preload(upNext), 1200);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sound, upNext?.uri, upNext?.start, turn]);
 
-    autoScrollTimer.current = setInterval(() => {
-      const nextIndex = (currentIndex + 1) % orderedEvents.length;
-      setCurrentIndex(nextIndex);
-      scrollViewRef.current?.scrollTo({
-        y: nextIndex * PAGE_HEIGHT,
-        animated: true,
-      });
-    }, 7000);
-
-    return () => {
-      if (autoScrollTimer.current) {
-        clearInterval(autoScrollTimer.current);
-      }
-    };
-  }, [currentIndex, orderedEvents.length, isAutoScrolling, PAGE_HEIGHT, setCurrentIndex]);
-
-  useEffect(() => {
-    marqueeLoopRef.current?.stop?.();
-    marqueeAnimation.setValue(0);
-
-    if (!shouldMarquee) {
-      return;
-    }
-
-    const scrollDuration = Math.min(7000, Math.max(2400, tickerOverflowDistance * 40));
-
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(900),
-        Animated.timing(marqueeAnimation, {
-          toValue: 1,
-          duration: scrollDuration,
-          useNativeDriver: true,
-        }),
-        Animated.delay(1200),
-        Animated.timing(marqueeAnimation, {
-          toValue: 0,
-          duration: 1,
-          useNativeDriver: true,
-        }),
-      ])
-    );
-
-    marqueeLoopRef.current = loop;
-    loop.start();
-
-    return () => loop.stop();
-  }, [tickerText, shouldMarquee, marqueeAnimation, tickerOverflowDistance]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') {
-      return;
-    }
-
-    const rootStyle = document.documentElement.style;
-    const currentImageUrl = orderedEvents[currentIndex]?.imageUrl;
-
-    if (currentImageUrl) {
-      rootStyle.setProperty('--discover-media-url', `url(${JSON.stringify(currentImageUrl)})`);
-    } else {
-      rootStyle.removeProperty('--discover-media-url');
-    }
-
-    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeColorMeta) {
-      themeColorMeta.setAttribute('content', '#101114');
-    }
-  }, [currentIndex, events]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') {
-      return;
-    }
-
-    return () => {
-      document.documentElement.style.removeProperty('--discover-media-url');
-    };
-  }, []);
-
-  const handleScroll = (event: any) => {
-    const offsetY = event.nativeEvent.contentOffset.y;
-    const index = Math.round(offsetY / PAGE_HEIGHT);
-    if (index !== currentIndex && index >= 0 && index < orderedEvents.length) {
-      setCurrentIndex(index);
-    }
+  const toggleSound = () => {
+    if (!sound) player.current?.unlock();
+    setSound(!sound);
   };
 
-  const handleMomentumScrollEnd = (event: any) => {
-    const offsetY = event.nativeEvent.contentOffset.y;
-    const snappedIndex = Math.max(0, Math.min(orderedEvents.length - 1, Math.round(offsetY / PAGE_HEIGHT)));
-    const snappedOffset = snappedIndex * PAGE_HEIGHT;
+  // ---- moving by hand: swipe, wheel, arrow keys
 
-    if (snappedIndex !== currentIndex) {
-      setCurrentIndex(snappedIndex);
-    }
-
-    if (Math.abs(offsetY - snappedOffset) > 1) {
-      scrollViewRef.current?.scrollTo({ y: snappedOffset, animated: false });
-    }
-  };
-
-  const handleEventClick = (eventId: number | string) => {
-    if (!isLoggedIn) {
-      goToLogin();
-      return;
-    }
-
-    router.push({
-      pathname: '/activity_detail',
-      params: { eventId: eventId.toString() }
-    });
-  };
-
-  const handleFavorite = async (eventId: number | string) => {
-    const id = eventId.toString();
-
-    if (!isLoggedIn) {
-      goToLogin();
-      return;
-    }
-
-    try {
-      const isAlreadyFavorite = favoriteIds.has(id);
-
-      if (isAlreadyFavorite) {
-        await dataService.removeFromFavorites(id);
-        setFavoriteIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-      } else {
-        await dataService.addToFavorites(id);
-        setFavoriteIds((prev) => new Set(prev).add(id));
-      }
-
-      // Show heart animation
-      setShowHeart(true);
-      heartAnimation.setValue(0);
-      Animated.sequence([
-        Animated.spring(heartAnimation, {
-          toValue: 1,
-          useNativeDriver: true,
-          tension: 50,
-          friction: 3,
-        }),
-        Animated.timing(heartAnimation, {
-          toValue: 0,
-          duration: 300,
-          delay: 800,
-          useNativeDriver: true,
-        }),
-      ]).start(() => setShowHeart(false));
-    } catch (error) {
-      console.error('Error adding to favorites:', error);
-      showAlert('Error', 'Failed to add event to favorites. Please try again.');
-    }
-  };
-
-  const handleJoinEvent = async (eventId: number | string) => {
-    const id = eventId.toString();
-
-    if (!isLoggedIn) {
-      goToLogin();
-      return;
-    }
-
-    try {
-      if (joinedIds.has(id)) {
-        await dataService.cancelCommitment(id);
-        setJoinedIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-      } else {
-        const result = await dataService.commitToEvent(id);
-        setJoinedIds((prev) => new Set(prev).add(id));
-
-        if (result.status === 'pending') {
-          showAlert(
-            'Request Sent',
-            result.reason === 'waitlist'
-              ? 'This event is full. You have been added to the waitlist.'
-              : 'Your join request is pending organizer approval.'
+  const live = useRef({ go, height, count });
+  live.current = { go, height, count };
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dy) > 10 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.3,
+        onPanResponderMove: (_event, gesture) =>
+          position.setValue(settled.current * live.current.height - gesture.dy),
+        onPanResponderRelease: (_event, gesture) => {
+          const far = Math.abs(gesture.dy) > live.current.height * 0.16 || Math.abs(gesture.vy) > 0.45;
+          live.current.go(
+            settled.current + (far && live.current.count > 1 ? (gesture.dy < 0 ? 1 : -1) : 0),
+            gesture.vy
           );
-        }
-      }
+        },
+        onPanResponderTerminate: () => live.current.go(settled.current),
+      }),
+    [position]
+  );
 
-      // Show confetti animation
-      setShowConfetti(true);
-      confettiAnimation.setValue(0);
-      Animated.timing(confettiAnimation, {
-        toValue: 1,
-        duration: 2000,
-        useNativeDriver: true,
-      }).start(() => setShowConfetti(false));
-    } catch (error) {
-      console.error('Error joining event:', error);
-      showAlert('Error', 'Failed to join event. Please try again.');
-    }
+  const stage = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !focused) return;
+    let locked = 0;
+    const step = (by: number) => {
+      const now = Date.now();
+      // One turn per flick: a trackpad sends dozens of events for each.
+      if (now < locked || live.current.count < 2) return;
+      locked = now + 700;
+      live.current.go(settled.current + by);
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) > 12) step(Math.sign(event.deltaY));
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input,textarea,[role=dialog],[aria-modal=true]')) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowRight') step(1);
+      else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') step(-1);
+      else return;
+      event.preventDefault();
+    };
+    const element = stage.current as unknown as HTMLElement | null;
+    element?.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('keydown', onKey);
+    return () => {
+      element?.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [focused, height]);
+
+  // Holding anywhere stops the clock. Set after a beat, so a tap is not a hold.
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hold = {
+    onTouchStart: () => {
+      holdTimer.current = setTimeout(() => setHolding(true), 160);
+    },
+    onTouchEnd: () => {
+      clearTimeout(holdTimer.current);
+      setHolding(false);
+    },
+    onTouchCancel: () => {
+      clearTimeout(holdTimer.current);
+      setHolding(false);
+    },
+    ...web({
+      onMouseDown: () => {
+        holdTimer.current = setTimeout(() => setHolding(true), 160);
+      },
+      onMouseUp: () => {
+        clearTimeout(holdTimer.current);
+        setHolding(false);
+      },
+      onMouseLeave: () => {
+        clearTimeout(holdTimer.current);
+        setHolding(false);
+      },
+    }),
   };
 
-  const handleOrganizerClick = (organizerName: string, organizerUid?: string) => {
-    if (!isLoggedIn) {
-      goToLogin();
-      return;
-    }
+  // ---- what gets shown is what the ranking can learn from
 
-    router.push({
-      pathname: '/organizer_info',
-      params: { organizerName, organizerUid: organizerUid || '' }
-    });
-  };
+  useEffect(() => {
+    if (showing) recordSignal(String(showing.event.id), 'impression', showing.score, showing.features);
+    // Once per turn, whatever else re-renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turn, showing?.event.id]);
+
+  // The browser's own frame matches the picture, and is handed back after.
+  useChrome(focused);
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#fff" />
-        <Text style={styles.loadingText}>Loading events...</Text>
+      <View style={styles.blank}>
+        <Loader size={46} overPhoto />
       </View>
     );
   }
-
-  if (events.length === 0) {
+  if (!showing) {
     return (
-      <EmptyFeed tone="dark" />
+      <View style={{ flex: 1 }}>
+        <EmptyFeed failed={failed} onRetry={retry} />
+        <View style={[styles.floatingSwitcher, { top: insets.top + 14 }]}>
+          <ViewSwitcher mode={viewMode} onChange={setViewMode} />
+        </View>
+      </View>
     );
   }
 
+  const backdrop = primaryMedia(showing.event);
   return (
-    <View
-      style={styles.container}
-      onLayout={(event) => {
-        const measuredHeight = event.nativeEvent.layout.height;
-        setViewportHeight((prev) => {
-          if (prev !== null && Math.abs(prev - measuredHeight) < 1) {
-            return prev;
-          }
-          return measuredHeight;
-        });
-      }}
-    >
-      {/* Plays the soundtrack of the event currently in view. */}
-      <EventAudioPlayer music={orderedEvents[currentIndex]?.music} muted={isMuted} playing />
-
-      {/* Main Content */}
-      <ScrollView
-        ref={scrollViewRef}
-        pagingEnabled
-        snapToInterval={PAGE_HEIGHT}
-        snapToOffsets={orderedEvents.map((_, index) => index * PAGE_HEIGHT)}
-        snapToAlignment="start"
-        disableIntervalMomentum
-        bounces={false}
-        showsVerticalScrollIndicator={false}
-        onScroll={handleScroll}
-        onMomentumScrollEnd={handleMomentumScrollEnd}
-        scrollEventThrottle={16}
-        decelerationRate="fast"
-        style={styles.scrollView}
-      >
-        {orderedEvents.map((event, eventIndex) => (
-          <View key={event.id} style={[styles.eventContainer, { width: SCREEN_WIDTH, height: PAGE_HEIGHT }]}>
-            {/* Background: the organizer's own photo or video. */}
-            <EventMediaBackground
-              event={event}
-              // Only the card in view plays, so the feed does not decode every
-              // video at once.
-              active={eventIndex === currentIndex}
-              style={[
-                styles.backgroundImage,
-                {
-                  top: -insets.top,
-                  height: PAGE_HEIGHT + insets.top + insets.bottom,
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.overlay,
-                {
-                  top: -insets.top,
-                  height: PAGE_HEIGHT + insets.top + insets.bottom,
-                },
-              ]}
-            />
-
-            {/* Content Overlay */}
-            <View style={styles.content}>
-              {/* Top Info */}
-              <View style={[styles.topInfo, { paddingTop: insets.top + 14 }]}> 
-                <Pressable onPress={() => handleEventClick(event.id)}>
-                  <Text style={styles.eventTitle}>{event.title}</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => handleOrganizerClick(event.organizer.name, event.organizer.uid)}
-                  style={styles.organizerContainer}
-                >
-                  <Avatar
-                    uid={(event as any).createdBy || event.organizer?.uid}
-                    name={event.organizer?.name}
-                    photoURL={event.organizer?.photoURL}
-                    size={44}
-                    ring
-                  />
-                  <View style={styles.organizerTextContainer}>
-                    <Text style={styles.organizerName}>{event.organizer.name}</Text>
-                    <Text style={styles.organizerLabel}>Organizer</Text>
-                  </View>
-                </Pressable>
-              </View>
-
-              {/* Middle - Description */}
-              <View style={styles.middleContent}>
-                <Text style={styles.description}>
-                  {event.description || 'Join us for an amazing experience! 🎉'}
-                </Text>
-
-                {/*
-                  Why this event is here. A recommendation the reader cannot
-                  account for feels arbitrary; naming the reason makes the
-                  ordering legible and correctable.
-                */}
-                {reasonFor(event.id).length > 0 && (
-                  <View style={styles.reasonRow}>
-                    {reasonFor(event.id).map((reason) => (
-                      <View key={reason} style={styles.reasonChip}>
-                        <Text style={styles.reasonText}>{reason}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </View>
-
-              {/* Bottom Info and Actions */}
-              <View style={[styles.bottomContent, { paddingBottom: insets.bottom + 96 }]}>
-                {/* Event Details */}
-                <View style={styles.detailsCard}>
-                  <View style={styles.detailRow}>
-                    <ClockIcon size={16} color="rgba(255,255,255,0.86)" />
-                    <Text style={styles.detailText}>
-                      {formatEventDateLabel(event)} • {formatEventTimeRange(event)}
-                    </Text>
-                  </View>
-
-                  <View style={styles.detailRow}>
-                    <PinIcon size={16} color="rgba(255,255,255,0.86)" />
-                    <Text style={styles.detailText}>{event.location}</Text>
-                  </View>
-
-                  <View style={styles.detailRow}>
-                    <PeopleIcon size={16} color="rgba(255,255,255,0.86)" />
-                    <Text style={styles.detailText}>
-                      {event.attendees}/{event.maxAttendees} people
-                    </Text>
-                    {(event.cost ?? 0) > 0 && (
-                      <Text style={styles.costText}>{formatPrice(event.cost)}</Text>
-                    )}
-                  </View>
-
-                  {/* Tags */}
-                  <View style={styles.tagsContainer}>
-                    {event.tags?.slice(0, 3).map((tag: string, tagIndex: number) => (
-                      <View key={tagIndex} style={styles.tag}>
-                        <Text style={styles.tagText}>{tag}</Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-
-                {/* Action Buttons */}
-                <View style={styles.actionButtons}>
-                  <TouchableOpacity
-                    style={[styles.favoriteButton, !isLoggedIn && styles.buttonDisabled]}
-                    onPress={() => handleFavorite(event.id)}
-                  >
-                    <HeartIcon
-                      size={18}
-                      color="#ffffff"
-                      filled={favoriteIds.has(event.id.toString())}
-                    />
-                    <Text style={styles.buttonText}>
-                      {favoriteIds.has(event.id.toString()) ? 'Favorited' : 'Favorite'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.joinButton, !isLoggedIn && styles.buttonDisabled]}
-                    onPress={() => handleJoinEvent(event.id)}
-                  >
-                    <CheckIcon size={18} color="#ffffff" />
-                    <Text style={styles.buttonText}>
-                      {!isLoggedIn
-                        ? 'Sign In to Join'
-                        : joinedIds.has(event.id.toString())
-                        ? 'Joined'
-                        : event.requiresApproval
-                        ? 'Request'
-                        : 'Join'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-          </View>
-        ))}
-      </ScrollView>
-
-      {/* Top Right Controls */}
-      <View style={[styles.topRightControls, { top: insets.top + 4 }]}> 
-        {/* View Selector */}
-        <View style={[styles.viewSelectorContainer, { backgroundColor: controlContainerColor, borderColor: controlBorderColor }]}>
-          {/* Vertical Rectangle - Discovery View */}
-          <TouchableOpacity
-            style={[
-              styles.viewSelectorButton,
-              viewMode === 'discover' && styles.viewSelectorActive,
-              viewMode === 'discover' && { backgroundColor: controlActiveColor },
-            ]}
-            onPress={() => setViewMode('discover')}
-          >
-            <View style={styles.verticalRectangle}>
-              <View style={[
-                styles.verticalRectangleInner,
-                { borderColor: controlStrokeColor },
-                viewMode === 'discover' && styles.iconActive,
-              ]} />
-            </View>
-          </TouchableOpacity>
-
-          {/* Horizontal Rectangle - Cards View */}
-          <TouchableOpacity
-            style={[
-              styles.viewSelectorButton,
-              viewMode === 'cards' && styles.viewSelectorActive,
-              viewMode === 'cards' && { backgroundColor: controlActiveColor },
-            ]}
-            onPress={() => setViewMode('cards')}
-          >
-            <View style={styles.horizontalRectangle}>
-              <View style={[
-                styles.horizontalRectangleInner,
-                { borderColor: controlStrokeColor },
-                viewMode === 'cards' && styles.iconActive,
-              ]} />
-            </View>
-          </TouchableOpacity>
-
-          {/* Map Pin Icon - Map View */}
-          <TouchableOpacity
-            style={[
-              styles.viewSelectorButton,
-              viewMode === 'map' && styles.viewSelectorActive,
-              viewMode === 'map' && { backgroundColor: controlActiveColor },
-            ]}
-            onPress={() => setViewMode('map')}
-          >
-            <View style={styles.mapPinContainer}>
-              <View style={[
-                styles.mapPin,
-                { borderColor: controlStrokeColor },
-                viewMode === 'map' && styles.iconActive,
-              ]}>
-                <View style={[
-                  styles.mapPinInner,
-                  { backgroundColor: controlStrokeColor },
-                  viewMode === 'map' && styles.mapPinInnerActive
-                ]} />
-              </View>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.audioControlsContainer}>
-          <View
-            style={styles.audioTickerViewport}
-            onLayout={(event) => setAudioTickerViewportWidth(event.nativeEvent.layout.width)}
-          >
-            <Animated.Text
-              numberOfLines={1}
-              onLayout={(event) => setAudioTickerTextWidth(event.nativeEvent.layout.width)}
-              style={[
-                styles.audioTickerText,
-                {
-                  color: audioControlColor,
-                  transform: [{ translateX: shouldMarquee ? marqueeTranslateX : 0 }],
-                },
-              ]}
-            >
-              {tickerText}
-            </Animated.Text>
-          </View>
-
-          <View style={styles.audioButtonsRow}>
-            <TouchableOpacity
-              style={[
-                styles.audioControlButton,
-                {
-                  borderColor: audioControlBorderColor,
-                },
-              ]}
-              onPress={() => setIsAutoScrolling(!isAutoScrolling)}
-            >
-              {isAutoScrolling ? (
-                <PauseIcon size={16} color={audioControlColor} />
-              ) : (
-                <PlayIcon size={16} color={audioControlColor} />
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.audioControlButton,
-                {
-                  borderColor: audioControlBorderColor,
-                },
-              ]}
-              onPress={() => setIsMuted(!isMuted)}
-            >
-              {isMuted ? (
-                <SoundOffIcon size={16} color={audioControlColor} />
-              ) : (
-                <SoundOnIcon size={16} color={audioControlColor} />
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-
-      {/* Right Side Scroll Indicators */}
-      <View style={styles.rightControls}>
-        <View style={styles.scrollIndicator}>
-          {orderedEvents.map((_, indicatorIndex) => (
-            <TouchableOpacity
-              key={indicatorIndex}
-              style={[
-                styles.indicator,
-                indicatorIndex === currentIndex && styles.activeIndicator,
-              ]}
-              onPress={() => {
-                setCurrentIndex(indicatorIndex);
-                scrollViewRef.current?.scrollTo({
-                  y: indicatorIndex * PAGE_HEIGHT,
-                  animated: true,
-                });
-              }}
-            />
-          ))}
-        </View>
-      </View>
-
-      {/* Confetti Animation */}
-      {showConfetti && (
-        <View style={styles.animationContainer}>
-          {[...Array(30)].map((_, i) => {
-            const randomX = Math.random() * SCREEN_WIDTH;
-            const randomColor = ['#ffd700', '#ff6b6b', '#4ecdc4', '#45b7d1', '#ffa07a', '#98d8c8'][Math.floor(Math.random() * 6)];
-            
-            return (
-              <Animated.View
-                key={i}
-                style={[
-                  styles.confetti,
-                  {
-                    backgroundColor: randomColor,
-                    left: randomX,
-                    transform: [
-                      {
-                        translateY: confettiAnimation.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [SCREEN_HEIGHT, -100],
-                        }),
-                      },
-                      {
-                        rotate: confettiAnimation.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: ['0deg', '720deg'],
-                        }),
-                      },
-                    ],
-                    opacity: confettiAnimation.interpolate({
-                      inputRange: [0, 0.8, 1],
-                      outputRange: [1, 1, 0],
-                    }),
-                  },
-                ]}
-              />
-            );
-          })}
-        </View>
+    <View style={styles.root}>
+      {wide && !!backdrop && (
+        <>
+          <EventMediaBackground
+            event={showing.event}
+            active={false}
+            shape="small"
+            blurRadius={46}
+            style={styles.wideBackdrop}
+          />
+          <View style={styles.wideShade} />
+        </>
       )}
 
-      {/* Heart Animation */}
-      {showHeart && (
-        <Animated.View
-          style={[
-            styles.heartContainer,
-            {
-              transform: [
-                {
-                  scale: heartAnimation.interpolate({
-                    inputRange: [0, 0.5, 1],
-                    outputRange: [0, 1.2, 1],
-                  }),
-                },
-              ],
-              opacity: heartAnimation,
-            },
-          ]}
+      <View style={[styles.columns, wide && styles.columnsWide]}>
+        <View
+          ref={stage}
+          style={[styles.stage, wide && styles.stageWide]}
+          onLayout={(event) => {
+            const next = Math.round(event.nativeEvent.layout.height);
+            if (next && next !== height) {
+              setHeight(next);
+              position.setValue(settled.current * next);
+            }
+          }}
+          {...responder.panHandlers}
+          {...hold}
         >
-          <Text style={styles.heartEmoji}>❤️</Text>
-        </Animated.View>
-      )}
+          {height > 0 && (
+            <Animated.View
+              style={[StyleSheet.absoluteFill, { transform: [{ translateY: Animated.multiply(position, -1) }] }]}
+            >
+              {[turn - 1, turn, turn + 1]
+                .filter((slot) => count > 1 || slot === turn)
+                .map((slot) => {
+                  const item = list[wrap(slot, count)];
+                  if (!item) return null;
+                  return (
+                    <View key={slot} style={[styles.page, { height, top: slot * height }]}>
+                      <Page
+                        item={item}
+                        active={slot === turn}
+                        topInset={wide ? 0 : insets.top}
+                        bottomInset={wide ? 0 : insets.bottom}
+                        distance={distanceToEvent(nearby.coords, item.event)}
+                      />
+                    </View>
+                  );
+                })}
+            </Animated.View>
+          )}
+
+          <View style={[styles.top, { top: (wide ? 0 : insets.top) + 12, pointerEvents: 'box-none' }]}>
+            <Story count={count} index={index} progress={progress} onPick={(to) => go(turn - index + to)} />
+            <View style={[styles.topRow, { pointerEvents: 'box-none' }]}>
+              <ViewSwitcher mode={viewMode} onChange={setViewMode} />
+              <View style={{ flex: 1 }} />
+              {count > 1 && (
+                <IconButton
+                  name={paused ? 'play' : 'pause'}
+                  label={paused ? 'Move on by itself' : 'Stay on this one'}
+                  tone="glass"
+                  size={44}
+                  onPress={() => setPaused(!paused)}
+                />
+              )}
+              <SoundButton on={sound} hasSong={!!nowPlaying} progress={progress} onPress={toggleSound} />
+            </View>
+          </View>
+        </View>
+
+        {width >= 1120 && count > 1 && (
+          <UpNext
+            items={Array.from({ length: Math.min(4, count - 1) }, (_, offset) => ({
+              item: list[wrap(turn + 1 + offset, count)],
+              turn: turn + 1 + offset,
+            }))}
+            onPick={go}
+          />
+        )}
+      </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#000',
-  },
-  header: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 40,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    padding: 16,
-    paddingTop: 0, 
-  },
-  headerControls: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  controlButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  controlIcon: {
-    fontSize: 20,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#000',
-  },
-  loadingText: {
-    color: '#fff',
-    fontSize: 16,
-    marginTop: 16,
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#000',
-  },
-  emptyText: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 8,
-  },
-  emptySubtext: {
-    color: '#ccc',
-    fontSize: 16,
-  },
-  eventContainer: {
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  backgroundImage: {
-    width: '100%',
-    height: '100%',
-    position: 'absolute',
-  },
-  overlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
-  },
-  content: {
-    flex: 1,
-    justifyContent: 'space-between',
-  },
-  topInfo: {
-    paddingHorizontal: 20,
-    paddingRight: 116,
-  },
-  eventTitle: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 12,
-    textShadowColor: 'rgba(0, 0, 0, 0.8)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 4,
-  },
-  organizerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  organizerAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  organizerAvatarText: {
-    fontSize: 18,
-  },
-  organizerName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#fff',
-    textShadowColor: 'rgba(0, 0, 0, 0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-  organizerTextContainer: {
-    flex: 1,
-  },
-  organizerLabel: {
-    fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.7)',
-  },
-  musicTextInline: {
-    fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.8)',
-    marginTop: 4,
-  },
-  middleContent: {
-    paddingHorizontal: 20,
-    paddingRight: 116,
-    marginBottom: 'auto',
-    marginTop: 20,
-  },
-  description: {
-    fontSize: 15,
-    color: '#fff',
-    lineHeight: 22,
-    marginBottom: 12,
-    textShadowColor: 'rgba(0, 0, 0, 0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-  musicTitle: {
-    fontSize: 14,
-    color: 'rgba(255, 255, 255, 0.9)',
-    fontWeight: '500',
-    textAlign: 'center',
-    textShadowColor: 'rgba(0, 0, 0, 0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-  audioControlsRow: {
-    marginTop: 8,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  audioControlButton: {
-    // 36pt matches the navigation buttons and the design system's minimum
-    // touch target; these were 30 and awkward to hit.
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    ...glassSurface(),
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  musicInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  musicIcon: {
-    fontSize: 16,
-    marginRight: 8,
-  },
-  musicText: {
-    fontSize: 14,
-    color: '#fff',
-  },
-  bottomContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 96,
-  },
-  reasonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
-  reasonChip: {
-    ...glassSurface(),
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  reasonText: { fontSize: 11.5, color: '#ffffff', fontWeight: '600' },
+/** One activity, full screen. */
+const Page = React.memo(function Page({
+  item,
+  active,
+  topInset,
+  bottomInset,
+  distance,
+}: {
+  item: ScoredEvent;
+  active: boolean;
+  topInset: number;
+  bottomInset: number;
+  distance: number | null;
+}) {
+  const { event, reasons } = item;
+  const { standing, join, toggleSaved, isSaved, busyId } = usePlaces();
+  const state = standing(event);
+  const saved = isSaved(event.id);
+  const category = categoryByLabel(event.type);
+  const capacity = Number(event.maxAttendees || 0);
+  const going = Number(event.attendees || 0);
+  const left = capacity > 0 ? capacity - going : null;
 
-  detailsCard: {
-    ...glassSurface({ strong: true }),
-    borderRadius: 18,
-    padding: 16,
-    paddingVertical: 15,
-    marginBottom: 14,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    marginBottom: 8,
-  },
-  detailText: {
-    fontSize: 14,
-    color: '#fff',
-    flex: 1,
-  },
-  costText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#4caf50',
-  },
-  tagsContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 12,
-  },
-  tag: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
-  },
-  tagText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  actionButtons: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  favoriteButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    // Same glass as the floating navigation, so the controls over a photo all
-    // belong to one set. Favourite is secondary and stays neutral.
-    ...glassSurface(),
-    paddingVertical: 15,
-    borderRadius: 16,
-    gap: 9,
-  },
-  joinButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    // Primary action: brand indigo, still glass so it sits in the same family.
-    ...glassAccent(),
-    paddingVertical: 15,
-    borderRadius: 16,
-    gap: 9,
-  },
-  buttonDisabled: {
-    backgroundColor: 'rgba(156, 163, 175, 0.6)',
-  },
-  buttonIcon: {
-    fontSize: 18,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  scrollIndicator: {
-    position: 'absolute',
-    right: 16,
-    top: '50%',
-    transform: [{ translateY: -50 }],
-    gap: 8,
-    zIndex: 30,
-  },
-  indicator: {
-    width: 4,
-    height: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-    borderRadius: 2,
-  },
-  rightControls: {
-    position: 'absolute',
-    right: 16,
-    top: '50%',
-    transform: [{ translateY: -50 }],
-    alignItems: 'center',
-    zIndex: 30,
-  },
-  topRightControls: {
-    position: 'absolute',
-    top: 42,
-    right: 12,
-    flexDirection: 'column',
-    alignItems: 'flex-end',
-    gap: 10,
-    zIndex: 40,
-  },
-  viewSelectorContainer: {
-    alignSelf: 'flex-end',
-    marginTop: 8,
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
-    borderRadius: 24,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  viewSelectorButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginVertical: 4,
-  },
-  viewSelectorActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-    shadowColor: '#fff',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.5,
-    shadowRadius: 8,
-  },
-  audioControlsContainer: {
-    width: 92,
-    paddingHorizontal: 8,
-    paddingVertical: 7,
-  },
-  audioTickerViewport: {
-    width: '100%',
-    overflow: 'hidden',
-    marginBottom: 6,
-  },
-  audioTickerText: {
-    fontSize: 12,
-    fontWeight: '600',
-    includeFontPadding: false,
-  },
-  audioButtonsRow: {
-    flexDirection: 'row',
-    width: '100%',
-    justifyContent: 'flex-end',
-    gap: 8,
-  },
-  verticalRectangle: {
-    width: 18,
-    height: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  verticalRectangleInner: {
-    width: 12,
-    height: 20,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.6)',
-    borderRadius: 3,
-  },
-  horizontalRectangle: {
-    width: 24,
-    height: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  horizontalRectangleInner: {
-    width: 20,
-    height: 12,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.6)',
-    borderRadius: 3,
-  },
-  mapPinContainer: {
-    width: 24,
-    height: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  mapPin: {
-    width: 16,
-    height: 20,
-    borderRadius: 8,
-    borderTopLeftRadius: 8,
-    borderTopRightRadius: 8,
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 8,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.6)',
-    transform: [{ rotate: '-45deg' }],
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  mapPinInner: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.6)',
-  },
-  mapPinInnerActive: {
-    backgroundColor: '#ffffff',
-  },
-  iconActive: {
-    borderColor: '#fff',
-    opacity: 1,
-  },
-  animationContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    pointerEvents: 'none',
-    zIndex: 1000,
-  },
-  confetti: {
-    position: 'absolute',
-    width: 10,
-    height: 10,
-    bottom: 0,
-  },
-  heartContainer: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    marginLeft: -50,
-    marginTop: -50,
-    width: 100,
-    height: 100,
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 1000,
-    pointerEvents: 'none',
-  },
-  heartEmoji: {
-    fontSize: 80,
-  },
-  activeIndicator: {
-    backgroundColor: '#fff',
-  },
+  // The two best, and not "filling up" right above the number of places left.
+  const why = reasons.filter((reason) => reason.kind !== 'filling').slice(0, 2);
+
+  const open = () => {
+    recordSignal(String(event.id), 'open');
+    router.push({ pathname: '/activity_detail', params: { eventId: String(event.id) } });
+  };
+
+  return (
+    <View style={StyleSheet.absoluteFill} aria-hidden={!active}>
+      <EventMediaBackground event={event} active={active} style={StyleSheet.absoluteFill} />
+      <View style={[StyleSheet.absoluteFill, styles.shade]} />
+
+      <View style={[styles.words, { paddingTop: topInset + 92, paddingBottom: bottomInset + 104 }]}>
+        <Pressable onPress={open} accessibilityRole="link" accessibilityLabel={`Open ${event.title}`} style={{ gap: 8 }}>
+          {!!category && (
+            <View style={styles.kicker}>
+              <Icon name={category.icon} size={15} color={Night[category.hue]} />
+              <Text style={[Type.label, { color: Night.text2 }]}>{category.label}</Text>
+            </View>
+          )}
+          <Text style={[Type.hero, styles.title]} numberOfLines={3}>
+            {event.title}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/organizer_info',
+              params: { uid: event.createdBy || event.organizer.uid || '', name: event.organizer.name },
+            })
+          }
+          accessibilityRole="link"
+          accessibilityLabel={`Hosted by ${event.organizer.name}`}
+          style={styles.host}
+        >
+          <Avatar uid={event.createdBy || event.organizer.uid} name={event.organizer.name} photoURL={event.organizer.photoURL} size={32} />
+          <Text style={[Type.bodyStrong, styles.onPhoto]}>{event.organizer.name}</Text>
+        </Pressable>
+
+        {!!event.description && (
+          <Text style={[Type.body, styles.onPhoto, { color: Night.text2 }]} numberOfLines={3}>
+            {event.description}
+          </Text>
+        )}
+
+        <View style={{ flex: 1 }} />
+
+        {why.length > 0 && (
+          <View style={styles.reasons}>
+            {why.map((reason) => (
+              <Why key={reason.text} reason={reason} />
+            ))}
+          </View>
+        )}
+
+        {/* The title is the link; this is only a bigger place to press. */}
+        <Pressable onPress={open} focusable={false} style={[styles.facts, Glass.panel]}>
+          <Fact icon="clock" text={`${formatEventDateLabel(event)}, ${formatEventTimeRange(event)}`} />
+          {!!event.location && (
+            <Fact icon="pin" text={event.location} aside={distance === null ? undefined : formatDistance(distance)} />
+          )}
+          <Fact
+            icon="people"
+            text={
+              capacity > 0
+                ? `${going} of ${capacity} going`
+                : going > 0
+                  ? `${going} going`
+                  : 'Be the first'
+            }
+            aside={left !== null && left > 0 && left <= 5 ? (left === 1 ? 'Last place' : `${left} places left`) : undefined}
+            asideHue="coral"
+          />
+        </Pressable>
+
+        <View style={styles.actions}>
+          <Button
+            title={saved ? 'Saved' : 'Save'}
+            icon="heart"
+            iconFilled={saved}
+            variant="glass"
+            grow
+            onPress={() => toggleSaved(event)}
+          />
+          <Button
+            title={joinLabel(event, state)}
+            icon={state === 'in' ? 'check' : state === 'hosting' ? 'settings' : undefined}
+            variant={state === 'in' ? 'joined' : ['asked', 'waiting'].includes(state) ? 'glass' : 'light'}
+            busy={busyId === String(event.id)}
+            style={{ flex: 1.35 }}
+            onPress={() => join(event)}
+          />
+        </View>
+
+        {!!event.music?.title && (
+          <View style={styles.song}>
+            <Icon name="music" size={13} color={Night.text3} />
+            {/* A CC BY song has to be credited wherever it plays, and this is where. */}
+            <Text style={[Type.caption, { color: Night.text3, flexShrink: 1 }]} numberOfLines={2}>
+              {event.music.attribution || [event.music.title, event.music.artist].filter(Boolean).join(', ')}
+            </Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
 });
+
+function Why({ reason }: { reason: Reason }) {
+  const look = REASON_LOOK[reason.kind];
+  const wet = reason.kind === 'weather' && /rain/i.test(reason.text);
+  const glass = { coral: Night.coralGlass, mint: Night.mintGlass, indigo: Night.indigoGlass } as Record<Hue, string>;
+  return (
+    <View style={[styles.why, { backgroundColor: glass[wet ? 'indigo' : look.hue] }]}>
+      <Icon name={wet ? 'rain' : look.icon} size={14} color={Night.text} />
+      <Text style={[Type.smallStrong, { color: Night.text }]}>{reason.text}</Text>
+    </View>
+  );
+}
+
+function Fact({
+  icon,
+  text,
+  aside,
+  asideHue = 'mint',
+}: {
+  icon: IconName;
+  text: string;
+  aside?: string;
+  asideHue?: 'mint' | 'coral';
+}) {
+  return (
+    <View style={styles.fact}>
+      <Icon name={icon} size={16} color={Night.text2} />
+      <Text style={[Type.small, { color: Night.text, flexShrink: 1 }]} numberOfLines={1}>
+        {text}
+      </Text>
+      {!!aside && <Text style={[Type.smallStrong, { color: Night[asideHue], marginLeft: 'auto' }]}>{aside}</Text>}
+    </View>
+  );
+}
+
+/** Where you are in the list, with the current one filling up. */
+function Story({
+  count,
+  index,
+  progress,
+  onPick,
+}: {
+  count: number;
+  index: number;
+  progress: Animated.Value;
+  onPick: (index: number) => void;
+}) {
+  if (count < 2) return null;
+  return (
+    <View style={styles.story}>
+      {Array.from({ length: count }, (_, position) => (
+        <Pressable
+          key={position}
+          onPress={() => onPick(position)}
+          accessibilityRole="button"
+          accessibilityLabel={`Activity ${position + 1} of ${count}`}
+          hitSlop={{ top: 10, bottom: 10 }}
+          style={styles.storyBar}
+        >
+          {position < index && <View style={[StyleSheet.absoluteFill, { backgroundColor: Night.text }]} />}
+          {position === index && (
+            <Animated.View
+              style={[
+                styles.storyFill,
+                { width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) },
+              ]}
+            />
+          )}
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** Sound on or off, inside the ring that counts the six seconds. */
+function SoundButton({
+  on,
+  hasSong,
+  progress,
+  onPress,
+}: {
+  on: boolean;
+  hasSong: boolean;
+  progress: Animated.Value;
+  onPress: () => void;
+}) {
+  const [reached, setReached] = useState(0);
+  useEffect(() => {
+    let last = 0;
+    const id = progress.addListener(({ value }) => {
+      // Thirty a second is smooth enough for a ring this size.
+      const now = Date.now();
+      if (now - last < 33 && value !== 0) return;
+      last = now;
+      setReached(value);
+    });
+    return () => progress.removeListener(id);
+  }, [progress]);
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={hasSong ? 'Song' : 'Sound, no song on this one'}
+      style={({ pressed }) => [styles.sound, Glass.panel, eased, pressed && { transform: [{ scale: 0.94 }] }]}
+    >
+      <Ring progress={reached} size={50} thickness={7} overPhoto>
+        <Icon name={on ? 'soundOn' : 'soundOff'} size={18} color={hasSong ? Night.text : Night.text3} />
+      </Ring>
+    </Pressable>
+  );
+}
+
+/** On a wide screen, what is coming, beside what is on. */
+function UpNext({
+  items,
+  onPick,
+}: {
+  items: { item: ScoredEvent; turn: number }[];
+  onPick: (turn: number) => void;
+}) {
+  return (
+    <View style={styles.upNext}>
+      <Text accessibilityRole="header" style={[Type.heading, { color: Night.text }]}>
+        Up next
+      </Text>
+      {items.map(({ item, turn }) => (
+        <Pressable
+          key={turn}
+          onPress={() => onPick(turn)}
+          accessibilityRole="button"
+          accessibilityLabel={`Go to ${item.event.title}`}
+          style={(state) => [
+            styles.nextRow,
+            Glass.panel,
+            eased,
+            (state as any).hovered && { borderColor: Night.lineStrong },
+            state.pressed && { transform: [{ scale: 0.98 }] },
+          ]}
+        >
+          <View style={styles.nextPicture}>
+            <EventMediaBackground event={item.event} active={false} shape="small" style={StyleSheet.absoluteFill} />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={[Type.subhead, { color: Night.text }]} numberOfLines={2}>
+              {item.event.title}
+            </Text>
+            <Text style={[Type.small, { color: Night.text2 }]} numberOfLines={1}>
+              {formatEventDateLabel(item.event)}
+            </Text>
+            {!!item.reasons[0] && (
+              <Text style={[Type.small, { color: Night[REASON_LOOK[item.reasons[0].kind].hue] }]} numberOfLines={1}>
+                {item.reasons[0].text}
+              </Text>
+            )}
+          </View>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** Colours the browser's address bar to match the night while the feed is up. */
+const useChrome = (on: boolean) => {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !on) return;
+    const metas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+    const before = metas.map((meta) => meta.content);
+    metas.forEach((meta) => {
+      meta.content = Night.ground;
+    });
+    return () =>
+      metas.forEach((meta, index) => {
+        meta.content = before[index];
+      });
+  }, [on]);
+};
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: Night.ground, overflow: 'hidden' },
+  blank: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Night.ground },
+  wideBackdrop: { position: 'absolute', top: -80, left: -80, right: -80, bottom: -80, width: 'auto', height: 'auto' },
+  wideShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(8,11,20,0.66)' },
+
+  columns: { flex: 1 },
+  columnsWide: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 40, padding: 24, paddingBottom: 104 },
+  stage: { flex: 1, overflow: 'hidden', ...web({ touchAction: 'none', userSelect: 'none' }) },
+  // A phone's shape, whatever the window's.
+  stageWide: {
+    flex: 0,
+    height: '100%',
+    maxHeight: 860,
+    aspectRatio: 0.56,
+    minWidth: 390,
+    borderRadius: Radius.sheet,
+    borderWidth: 1,
+    borderColor: Night.line,
+  },
+  page: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
+  // Dark where there are words, clear where there is picture.
+  shade: Platform.select<any>({
+    web: {
+      backgroundImage:
+        'linear-gradient(180deg, rgba(11,15,26,.78) 0%, rgba(11,15,26,.58) 30%, rgba(11,15,26,.14) 48%, rgba(11,15,26,.52) 68%, rgba(11,15,26,.92) 100%)',
+    },
+    default: { backgroundColor: 'rgba(11,15,26,0.42)' },
+  }),
+  words: { flex: 1, paddingHorizontal: Space.gutter, gap: 12 },
+  title: { color: Night.text, ...web({ textWrap: 'balance' }), textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 18 },
+  onPhoto: { color: Night.text, textShadowColor: 'rgba(0,0,0,0.4)', textShadowRadius: 10 },
+  kicker: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  host: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 10, minHeight: 40 },
+  reasons: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  why: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.pill,
+    ...web({ backdropFilter: 'blur(12px)' }),
+  },
+  facts: { gap: 9, paddingHorizontal: 15, paddingVertical: 13, borderRadius: Radius.card },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  actions: { flexDirection: 'row', gap: 10 },
+  song: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+
+  top: { position: 'absolute', left: 0, right: 0, gap: 12, paddingHorizontal: Space.gutter - 4 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  story: { flexDirection: 'row', gap: 4 },
+  storyBar: { flex: 1, height: 3.5, borderRadius: 4, overflow: 'hidden', backgroundColor: Night.lineStrong },
+  storyFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: Night.text,
+    ...web({ backgroundImage: `linear-gradient(90deg, ${Night.coral}, ${Night.indigo}, ${Night.mint})` }),
+  },
+  sound: { borderRadius: 27, padding: 1 },
+  floatingSwitcher: { position: 'absolute', alignSelf: 'center' },
+
+  upNext: { width: 330, gap: 12 },
+  nextRow: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 10, borderRadius: Radius.card },
+  nextPicture: { width: 74, height: 74, borderRadius: Radius.tile, overflow: 'hidden', backgroundColor: Color.raised2 },
+});
+

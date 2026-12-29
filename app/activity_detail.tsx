@@ -1,590 +1,318 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  Pressable,
-  ActivityIndicator,
-} from 'react-native';
-import {
-  ArrowLeft,
-  Heart,
-  Play,
-  Pause,
-  MapPin,
-  Users,
-  Calendar,
-  AlertCircle,
-  CheckCircle,
-  MessageCircle,
-  Settings,
-  Star,
-  Clock,
-  Ban,
-  Flag,
-  Share2,
-} from 'lucide-react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Image } from 'react-native';
-import { dataService, type UserCommitment } from '../Backend/firebase';
-import { useAuth } from '../lib/auth';
-import {
-  formatEventDate,
-  formatEventTimeRange,
-  formatRelativeToNow,
-  hasEventEnded,
-} from '../lib/eventTime';
-import { invalidateEventFeedCache } from '../lib/eventFeed';
-import { confirmCheckout } from '../lib/payments';
-import ReportDialog from '../components/ReportDialog';
-import Avatar from '../components/Avatar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { dataService } from '../Backend/firebase';
 import AttendeeStrip from '../components/AttendeeStrip';
-import { shareEvent } from '../lib/share';
-import { showAlert } from '../lib/alert';
 import EventMediaBackground from '../components/EventMediaBackground';
-import EventAudioPlayer from '../components/EventAudioPlayer';
+import Icon, { type IconName } from '../components/Icon';
+import PageTitle from '../components/PageTitle';
+import PersonRow from '../components/PersonRow';
+import ReportDialog from '../components/ReportDialog';
+import Button, { IconButton } from '../components/ui/Button';
+import { Tag } from '../components/ui/Chip';
+import Enter from '../components/ui/Enter';
+import { Card, Empty, Loading, Section } from '../components/ui/Screen';
+import { web } from '../components/ui/web';
+import { Color, Layout, Night, Radius, Space, Type, wash, type Hue } from '../constants/design';
+import { showAlert } from '../lib/alert';
+import { useAuth } from '../lib/auth';
+import { createClipPlayer, type ClipPlayer } from '../lib/clipPlayer';
+import { ensureConfirmedEmail } from '../lib/confirmEmail';
+import { invalidateEventFeedCache, setBlockedUserIds } from '../lib/eventFeed';
+import { formatEventDate, formatEventTimeRange, formatRelativeToNow } from '../lib/eventTime';
+import { distanceToEvent, formatDistance, hasCoords } from '../lib/geo';
 import { formatPrice } from '../lib/money';
+import { confirmCheckout } from '../lib/payments';
+import { joinLabel, usePlaces, type Standing } from '../lib/places';
+import { shareEvent } from '../lib/share';
+import { categoryByLabel } from '../lib/taxonomy';
+import type { Event } from '../lib/types';
+import { useForecasts } from '../lib/useForecasts';
+import { useNearby } from '../lib/useNearby';
+import { isOutdoors } from '../lib/weather';
 
-export default function ActivityDetailScreen() {
-  const params = useLocalSearchParams();
+/** Everything about one activity. Open to anyone; joining takes an account. */
+export default function ActivityScreen() {
+  const params = useLocalSearchParams<{ eventId?: string; payment?: string; session_id?: string }>();
   const eventId = String(params.eventId || '');
-  const paymentParam = String(params.payment || '');
-  const sessionIdParam = String(params.session_id || '');
   const { user, initializing } = useAuth();
+  const { standing, join, leave, isSaved, toggleSaved, busyId, refresh } = usePlaces();
+  const insets = useSafeAreaInsets();
+  const nearby = useNearby();
 
+  const [event, setEvent] = useState<Event | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [event, setEvent] = useState<any | null>(null);
-  const [isFavorite, setIsFavorite] = useState(false);
-  const [musicPlaying, setMusicPlaying] = useState(false);
-  const [commitment, setCommitment] = useState<UserCommitment | null>(null);
-  const [hasRated, setHasRated] = useState(false);
-  const [settlingPayment, setSettlingPayment] = useState(false);
-  const [showReport, setShowReport] = useState(false);
-
-  const isLoggedIn = !!user;
+  const [settling, setSettling] = useState(false);
+  const [rated, setRated] = useState(true);
+  const [reporting, setReporting] = useState(false);
 
   const load = useCallback(async () => {
-    if (!eventId) {
-      setEvent(null);
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const eventData: any = await dataService.getEvent(eventId);
-      setEvent(eventData || null);
-
-      if (eventData && user) {
-        const [favorite, commitmentData, rated] = await Promise.all([
-          dataService.isFavorite(eventId),
-          dataService.getUserCommitment(eventId),
-          dataService.hasRatedEvent(eventId),
-        ]);
-        setIsFavorite(favorite);
-        setCommitment(commitmentData);
-        setHasRated(rated);
-      } else {
-        setIsFavorite(false);
-        setCommitment(null);
-        setHasRated(false);
-      }
-    } catch {
-      setEvent(null);
-    } finally {
-      setLoading(false);
-    }
+    const found = eventId ? ((await dataService.getEvent(eventId)) as Event | null) : null;
+    setEvent(found);
+    setLoading(false);
+    if (user && found) dataService.hasRatedEvent(eventId).then(setRated).catch(() => undefined);
   }, [eventId, user]);
 
-  // Reloads on every focus so returning from payment or the manage screen
-  // reflects the new state instead of showing a stale banner.
+  // On every return: a payment, an approval or an edit may have happened.
   useFocusEffect(
     useCallback(() => {
       if (initializing) return;
       load();
-    }, [initializing, load])
+      refresh();
+    }, [initializing, load, refresh])
   );
 
-  // Stripe redirects back here after checkout. The webhook is authoritative,
-  // but confirming directly removes the visible lag before the banner updates.
+  // Back from Stripe. Its own message to the server is what counts, but asking
+  // as well closes the gap of a second or two before that arrives.
+  const { payment, session_id: sessionId } = params;
   useEffect(() => {
-    if (initializing || !user) return;
-    if (paymentParam !== 'success' || !sessionIdParam) return;
-
-    let active = true;
-    setSettlingPayment(true);
-    confirmCheckout(sessionIdParam)
-      .then(async (result) => {
-        if (!active) return;
-        if (result.paid) {
-          invalidateEventFeedCache();
-          await load();
-        }
+    if (!user || payment !== 'success' || !sessionId) return;
+    setSettling(true);
+    confirmCheckout(sessionId)
+      .then(async ({ paid }) => {
+        invalidateEventFeedCache();
+        await Promise.all([load(), refresh()]);
+        if (paid) showAlert('You’re in', 'Payment received. A receipt is in your email.');
       })
-      .catch(() => undefined)
+      .catch(() => showAlert('Still checking', 'Your payment is being confirmed. This page will catch up in a minute.'))
       .finally(() => {
-        if (active) setSettlingPayment(false);
+        setSettling(false);
+        // So that reloading the page does not do this again.
+        router.setParams({ payment: undefined, session_id: undefined });
       });
+  }, [user, payment, sessionId, load, refresh]);
 
-    return () => {
-      active = false;
-    };
-  }, [initializing, user, paymentParam, sessionIdParam, load]);
+  const events = useMemo(() => (event ? [event] : []), [event]);
+  const weather = useForecasts(events);
 
-  const isOrganizer = !!user && !!event && event.createdBy === user.uid;
-  const ended = !!event && hasEventEnded(event);
-  const isCancelled = event?.status === 'cancelled';
-  const spotsLeft = useMemo(() => {
-    if (!event?.maxAttendees) return null;
-    return Math.max(Number(event.maxAttendees) - Number(event.attendees || 0), 0);
-  }, [event]);
+  if (initializing || loading || settling) {
+    return (
+      <View style={styles.wait}>
+        <Loading label={settling ? 'Confirming your payment' : undefined} />
+      </View>
+    );
+  }
+  if (!event || event.status === 'removed') {
+    return (
+      <View style={styles.wait}>
+        <Empty
+          icon="compass"
+          title="This one’s gone"
+          body="It may have been taken down, or the link may be wrong."
+          action={<Button title="See what’s on" onPress={() => router.replace('/home')} />}
+        />
+      </View>
+    );
+  }
 
+  const state = standing(event);
+  const host = state === 'hosting';
+  const category = categoryByLabel(event.type);
+  const hostUid = event.createdBy || event.organizer.uid || '';
+  const capacity = Number(event.maxAttendees || 0);
+  const going = Number(event.attendees || 0);
+  const left = capacity ? Math.max(0, capacity - going) : null;
+  const distance = distanceToEvent(nearby.coords, event);
+  const sky = weather(event);
+  const here = ['in', 'asked', 'pay', 'waiting'].includes(state);
 
-  const requireLogin = () => {
-    showAlert('Sign in required', 'Please sign in to interact with events.', [
+  const message = async () => {
+    if (!user) return join(event);
+    if (await ensureConfirmedEmail('write to someone')) {
+      router.push({ pathname: '/chats', params: { otherUserId: hostUid } });
+    }
+  };
+
+  const block = () =>
+    showAlert(`Block ${event.organizer.name}?`, 'You won’t see their activities or hear from them. They aren’t told.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign In', onPress: () => router.push('/login') },
-    ]);
-  };
-
-  const toggleFavorite = async () => {
-    if (!isLoggedIn || !event) return requireLogin();
-
-    // Optimistic: the heart should never lag behind the tap.
-    const next = !isFavorite;
-    setIsFavorite(next);
-    try {
-      if (next) await dataService.addToFavorites(String(event.id));
-      else await dataService.removeFromFavorites(String(event.id));
-    } catch {
-      setIsFavorite(!next);
-      showAlert('Error', 'Could not update your favorites right now.');
-    }
-  };
-
-  const goToPayment = () => {
-    router.push({
-      pathname: '/payment',
-      params: { eventId: String(event.id), amount: String(event.cost), title: event.title },
-    });
-  };
-
-  const onPrimaryPress = async () => {
-    if (!isLoggedIn || !event) return requireLogin();
-
-    if (isCancelled && !commitment) {
-      return showAlert('Event cancelled', 'This event is no longer taking part.');
-    }
-
-    // Outstanding payment always takes priority over any other action.
-    if (commitment && commitment.paymentStatus === 'pending' && Number(event.cost) > 0) {
-      return goToPayment();
-    }
-
-    if (commitment) {
-      const label = commitment.status === 'confirmed' ? 'Leave this event?' : 'Withdraw your request?';
-      showAlert(label, 'You can join again later if there is still room.', [
-        { text: 'Keep my spot', style: 'cancel' },
-        {
-          text: 'Confirm',
-          style: 'destructive',
-          onPress: async () => {
-            setBusy(true);
-            try {
-              await dataService.leaveEvent(String(event.id));
-              setCommitment(null);
-              invalidateEventFeedCache();
-              await load();
-            } catch {
-              showAlert('Error', 'Could not cancel right now.');
-            } finally {
-              setBusy(false);
-            }
-          },
+      {
+        text: 'Block',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await dataService.blockUser(hostUid);
+            setBlockedUserIds(await dataService.getBlockedUserIds());
+            router.replace('/home');
+          } catch {
+            showAlert('That didn’t work', 'Try again in a moment.');
+          }
         },
-      ]);
-      return;
-    }
-
-    if (Number(event.cost) > 0) return goToPayment();
-
-    setBusy(true);
-    try {
-      const result = await dataService.joinEvent(String(event.id));
-      setCommitment({
-        eventId: String(event.id),
-        status: result.status,
-        reason: result.reason,
-        committedAt: new Date(),
-      });
-      invalidateEventFeedCache();
-      await load();
-    } catch (error: any) {
-      showAlert('Could not join', error?.message || 'Please try again in a moment.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onMessageOrganizer = () => {
-    if (!isLoggedIn) return requireLogin();
-    const organizerUid = event?.createdBy || event?.organizer?.uid;
-    if (!organizerUid) {
-      return showAlert('Unavailable', 'This organizer cannot be messaged yet.');
-    }
-    router.push({ pathname: '/chats', params: { otherUserId: organizerUid } });
-  };
-
-  if (initializing || loading || settlingPayment) {
-    return (
-      <View style={[styles.screen, styles.centered]}>
-        <ActivityIndicator size="large" color="#6366f1" />
-      </View>
-    );
-  }
-
-  if (!event) {
-    return (
-      <View style={[styles.screen, styles.centered]}>
-        <Text style={styles.title}>Event not found</Text>
-        <Pressable onPress={() => router.replace('/home')} style={[styles.btn, styles.btnBlack, { marginTop: 16 }]}>
-          <Text style={styles.btnText}>Back to Discover</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
-  const banner = buildBanner({ commitment, ended, isOrganizer, event });
-
-  const primaryLabel = (() => {
-    if (!isLoggedIn) return 'Sign In to Join';
-    if (isOrganizer) return 'Manage Attendees';
-    if (isCancelled) return commitment ? 'Remove from my list' : 'Event cancelled';
-    if (ended) return 'This event has ended';
-    if (commitment?.paymentStatus === 'pending' && Number(event.cost) > 0) {
-      return `Complete payment · ${formatPrice(event.cost)}`;
-    }
-    if (commitment) {
-      if (commitment.status === 'confirmed') return 'Leave Event';
-      if (commitment.status === 'waitlisted') return 'Leave Waitlist';
-      return 'Withdraw Request';
-    }
-    if (Number(event.cost) > 0) return `Join · ${formatPrice(event.cost)}`;
-    if (spotsLeft === 0) return 'Join Waitlist';
-    if (event.requiresApproval) return 'Request to Join';
-    return 'Join Event';
-  })();
-
-  const primaryAction = isOrganizer
-    ? () => router.push({ pathname: '/manage_event', params: { eventId: String(event.id) } })
-    : onPrimaryPress;
+      },
+    ]);
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <ArrowLeft size={22} color="#111827" />
-        </Pressable>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          {isOrganizer && (
-            <Pressable
-              onPress={() => router.push({ pathname: '/manage_event', params: { eventId: String(event.id) } })}
-              style={[styles.iconBtn, styles.iconBtnNeutral]}
-              hitSlop={8}
-            >
-              <Settings size={20} color="#374151" />
-            </Pressable>
-          )}
-          <Pressable
-            onPress={async () => {
-              const outcome = await shareEvent(event);
-              if (outcome === 'copied') {
-                showAlert('Link copied', 'Paste it wherever you like.');
-              } else if (outcome === 'failed') {
-                showAlert('Could not share', 'Please try again.');
-              }
-            }}
-            style={[styles.iconBtn, styles.iconBtnNeutral]}
-            hitSlop={8}
-          >
-            <Share2 size={19} color="#374151" />
-          </Pressable>
-
-          <Pressable
-            onPress={toggleFavorite}
-            style={[styles.iconBtn, isFavorite ? styles.heartActive : styles.heartIdle]}
-            hitSlop={8}
-          >
-            <Heart
-              size={20}
-              color={isFavorite ? '#dc2626' : '#9ca3af'}
-              fill={isFavorite ? '#dc2626' : 'none'}
+      <PageTitle>{event.title}</PageTitle>
+      <ScrollView contentContainerStyle={{ paddingBottom: 130 + insets.bottom }}>
+        <View style={styles.hero}>
+          <EventMediaBackground event={event} active style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, styles.shade]} />
+          <View style={[styles.heroTop, { paddingTop: insets.top + 14 }]}>
+            <IconButton
+              name="back"
+              label="Go back"
+              tone="glass"
+              onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
             />
-          </Pressable>
+            <View style={{ flex: 1 }} />
+            <IconButton
+              name="share"
+              label="Share"
+              tone="glass"
+              onPress={async () => {
+                const outcome = await shareEvent(event);
+                if (outcome === 'copied') showAlert('Link copied', 'Paste it to whoever should come.');
+                if (outcome === 'failed') showAlert('That didn’t copy', 'Copy the address from your browser instead.');
+              }}
+            />
+            <IconButton
+              name="heart"
+              label={isSaved(event.id) ? 'Remove from saved' : 'Save'}
+              tone="glass"
+              filled={isSaved(event.id)}
+              color={isSaved(event.id) ? Night.coral : Night.text}
+              onPress={() => toggleSaved(event)}
+            />
+          </View>
+          <View style={styles.heroWords}>
+            {!!category && (
+              <View style={styles.kicker}>
+                <Icon name={category.icon} size={16} color={Night[category.hue]} />
+                <Text style={[Type.label, { color: Night.text }]}>{category.label}</Text>
+              </View>
+            )}
+            <Text accessibilityRole="header" style={[Type.hero, { color: Night.text }, web({ textWrap: 'balance' })]}>
+              {event.title}
+            </Text>
+          </View>
+        </View>
+
+        <Enter style={styles.column}>
+          <Banner event={event} state={state} rated={rated} />
+
+          <Card style={{ gap: 14 }}>
+            <Fact
+              icon="calendar"
+              title={formatEventDate(event)}
+              body={`${formatEventTimeRange(event)}${event.timeFlexible ? ', the start is flexible' : ''}`}
+              aside={formatRelativeToNow(event)}
+            />
+            <Fact
+              icon="pin"
+              title={event.location || 'Place to be agreed'}
+              body={
+                distance === null
+                  ? isOutdoors(event) ? 'Outdoors' : undefined
+                  : `${formatDistance(distance)} from you${isOutdoors(event) ? ', outdoors' : ''}`
+              }
+              onPress={
+                hasCoords(event)
+                  ? () => openMap(event.latitude!, event.longitude!)
+                  : undefined
+              }
+            />
+            {!!sky && (
+              <Fact
+                icon={sky.sky === 'rain' ? 'rain' : sky.sky === 'clear' ? 'sun' : 'cloud'}
+                title={{ rain: 'Rain likely', clear: 'Clear sky', cloudy: 'Cloudy' }[sky.sky]}
+                body={`${sky.temperature}° when it starts`}
+              />
+            )}
+            <Fact
+              icon="people"
+              title={capacity ? `${going} of ${capacity} going` : going ? `${going} going` : 'Nobody yet. Be the first.'}
+              body={
+                left === 0
+                  ? 'It’s full, but there’s a waitlist'
+                  : left !== null && left <= 5
+                    ? left === 1 ? 'Last place' : `${left} places left`
+                    : event.requiresApproval ? 'The host approves who comes' : undefined
+              }
+            />
+            <Fact icon="ticket" title={formatPrice(event.cost)} body={Number(event.cost) > 0 ? 'Per person, paid by card' : undefined} />
+          </Card>
+
+          {!!event.description && (
+            <Section title="What it is">
+              <Text style={[Type.body, { color: Color.text2 }]}>{event.description}</Text>
+              {!!event.tags?.length && (
+                <View style={styles.tags}>
+                  {event.tags.map((tag) => (
+                    <Tag key={tag} label={tag} />
+                  ))}
+                </View>
+              )}
+            </Section>
+          )}
+
+          {!!event.music?.uri && <Song event={event} />}
+
+          <Section title="Hosted by">
+            <PersonRow
+              uid={hostUid}
+              name={event.organizer.name}
+              photoURL={event.organizer.photoURL}
+              detail={host ? 'That’s you' : 'See what they’ve done'}
+              actions={
+                host ? null : <IconButton name="chat" label={`Write to ${event.organizer.name}`} onPress={message} />
+              }
+            />
+          </Section>
+
+          {going > 0 && !!user && (
+            <Section title="Who’s going">
+              <AttendeeStrip eventId={String(event.id)} version={state} />
+            </Section>
+          )}
+
+          {!host && !!user && (
+            <View style={styles.safety}>
+              <Button title="Report" icon="flag" variant="quiet" size="sm" onPress={() => setReporting(true)} />
+              <Button title={`Block ${event.organizer.name.split(' ')[0]}`} icon="ban" variant="quiet" size="sm" onPress={block} />
+            </View>
+          )}
+        </Enter>
+      </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        <View style={styles.footerInside}>
+          {here && (
+            <Button
+              title={state === 'in' ? 'Give up my place' : 'Withdraw'}
+              variant="secondary"
+              grow
+              onPress={async () => {
+                if (await leave(event)) load();
+              }}
+            />
+          )}
+          {state === 'in' ? (
+            <Button title="Write to the host" icon="chat" grow onPress={message} />
+          ) : state === 'over' ? (
+            <Button title="See what’s on next" grow onPress={() => router.replace('/home')} />
+          ) : state === 'off' ? (
+            <Button title="Find something else" grow onPress={() => router.replace('/home')} />
+          ) : ['asked', 'waiting'].includes(state) ? null : (
+            <Button
+              title={host ? 'Manage who’s coming' : joinLabel(event, state)}
+              icon={host ? 'people' : undefined}
+              grow
+              busy={busyId === String(event.id)}
+              onPress={async () => {
+                await join(event);
+                load();
+              }}
+            />
+          )}
         </View>
       </View>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
-        {/*
-          The organizer's photo or video. It was uploaded, stored and shown in
-          the feed, but this screen — the event's own page — never displayed
-          it at all.
-        */}
-        <View style={styles.hero}>
-          <EventMediaBackground event={event} active style={styles.heroMedia} />
-        </View>
-
-        {!!event.music?.uri && (
-          <View style={styles.soundtrack}>
-            <Pressable
-              onPress={() => setMusicPlaying((playing) => !playing)}
-              style={styles.playBtn}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={musicPlaying ? 'Pause the soundtrack' : 'Play the soundtrack'}
-            >
-              {musicPlaying ? (
-                <Pause size={16} color="#ffffff" fill="#ffffff" />
-              ) : (
-                <Play size={16} color="#ffffff" fill="#ffffff" />
-              )}
-            </Pressable>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.soundtrackTitle} numberOfLines={1}>
-                {event.music.title || 'Soundtrack'}
-              </Text>
-              {!!event.music.artist && (
-                <Text style={styles.soundtrackArtist} numberOfLines={1}>
-                  {event.music.artist}
-                </Text>
-              )}
-              {/* CC-BY obliges us to show this wherever the track plays. */}
-              {!!event.music.attribution && (
-                <Text style={styles.soundtrackCredit} numberOfLines={2}>
-                  {event.music.attribution}
-                </Text>
-              )}
-            </View>
-          </View>
-        )}
-
-        <EventAudioPlayer music={event.music} muted={false} playing={musicPlaying} />
-
-        <Text style={styles.title}>{event.title || 'Untitled Event'}</Text>
-
-        {paymentParam === 'cancelled' && !commitment?.paymentStatus && (
-          <View style={[styles.bannerBase, styles.bannerOrange]}>
-            <AlertCircle size={20} color="#111827" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.bannerTitle}>Checkout cancelled</Text>
-              <Text style={styles.bannerDesc}>No payment was taken. You can try again below.</Text>
-            </View>
-          </View>
-        )}
-
-        {banner && (
-          <View style={[styles.bannerBase, banner.style]}>
-            <banner.Icon size={20} color="#111827" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.bannerTitle}>{banner.title}</Text>
-              <Text style={styles.bannerDesc}>{banner.desc}</Text>
-            </View>
-          </View>
-        )}
-
-        {ended && !hasRated && (commitment?.status === 'confirmed' || isOrganizer) && (
-          <Pressable
-            style={[styles.btn, styles.btnIndigo, { marginBottom: 14 }]}
-            onPress={() =>
-              router.push({ pathname: '/post_event_rating', params: { eventId: String(event.id) } })
-            }
-          >
-            <Star size={16} color="#fff" />
-            <Text style={styles.btnText}>
-              {isOrganizer ? 'Rate your attendees' : 'Rate the organizer'}
-            </Text>
-          </Pressable>
-        )}
-
-        <Pressable
-          onPress={() =>
-            router.push({
-              pathname: '/organizer_info',
-              params: {
-                organizerName: event.organizer?.name || '',
-                organizerUid: event.createdBy || event.organizer?.uid || '',
-              },
-            })
-          }
-          style={styles.orgRow}
-        >
-          <Avatar
-            uid={event.createdBy || event.organizer?.uid}
-            name={event.organizer?.name}
-            photoURL={event.organizer?.photoURL}
-            size={48}
-          />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.orgName}>{event.organizer?.name || 'Unknown Organizer'}</Text>
-            <Text style={styles.subtle}>{isOrganizer ? 'You are hosting' : 'Event Organizer'}</Text>
-          </View>
-          {!isOrganizer && (
-            <Pressable onPress={onMessageOrganizer} style={styles.msgBtn} hitSlop={6}>
-              <MessageCircle size={18} color="#374151" />
-            </Pressable>
-          )}
-        </Pressable>
-
-        <View style={{ marginBottom: 16 }}>
-          <Text style={styles.h4}>Description</Text>
-          <Text style={styles.body}>
-            {event.description?.trim() || 'The organizer has not added a description yet.'}
-          </Text>
-        </View>
-
-        <View style={{ gap: 12, marginBottom: 18 }}>
-          <View style={styles.detailRow}>
-            <Calendar size={18} color="#6b7280" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.detailTitle}>Date & Time</Text>
-              <Text style={styles.subtle}>
-                {formatEventDate(event)} • {formatEventTimeRange(event)}
-              </Text>
-            </View>
-            {!!formatRelativeToNow(event) && (
-              <View style={styles.pill}>
-                <Clock size={12} color="#4b5563" />
-                <Text style={styles.pillText}>{formatRelativeToNow(event)}</Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.detailRow}>
-            <MapPin size={18} color="#6b7280" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.detailTitle}>Location</Text>
-              <Text style={styles.subtle}>{event.location || 'Location to be announced'}</Text>
-            </View>
-          </View>
-
-          <View style={styles.detailRow}>
-            <Users size={18} color="#6b7280" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.detailTitle}>Attendees</Text>
-              <Text style={styles.subtle}>
-                {Number(event.attendees || 0)}
-                {event.maxAttendees ? ` of ${event.maxAttendees}` : ''} going
-                {spotsLeft !== null && spotsLeft > 0 ? ` · ${spotsLeft} spot${spotsLeft === 1 ? '' : 's'} left` : ''}
-                {spotsLeft === 0 ? ' · full' : ''}
-              </Text>
-              {isOrganizer && Number(event.pendingCount || 0) > 0 && (
-                <Text style={styles.pendingHint}>
-                  {event.pendingCount} request{Number(event.pendingCount) === 1 ? '' : 's'} awaiting your approval
-                </Text>
-              )}
-            </View>
-          </View>
-        </View>
-
-        {!!event.tags?.length && (
-          <View style={[styles.tagsWrap, { marginBottom: 18 }]}>
-            {event.tags.map((tag: string) => (
-              <View key={tag} style={styles.tag}>
-                <Text style={styles.tagText}>{tag}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {isLoggedIn && (
-          <AttendeeStrip
-            eventId={String(event.id)}
-            totalGoing={Number(event.attendees || 0)}
-            onMessage={(uid, name) => {
-              if (uid === user?.uid) return;
-              showAlert(name, 'Send them a message?', [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Message',
-                  onPress: () => router.push({ pathname: '/chats', params: { otherUserId: uid } }),
-                },
-              ]);
-            }}
-          />
-        )}
-
-        {!isOrganizer && isLoggedIn && (
-          <View style={styles.safetyRow}>
-            <Pressable
-              onPress={() => setShowReport(true)}
-              style={styles.safetyBtn}
-              hitSlop={6}
-            >
-              <Flag size={13} color="#6b7280" />
-              <Text style={styles.safetyText}>Report</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                const organizerUid = event.createdBy || event.organizer?.uid;
-                if (!organizerUid) return;
-                showAlert(
-                  `Block ${event.organizer?.name || 'this organizer'}?`,
-                  'They will no longer be able to message you, and their events will be hidden from your feed.',
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Block',
-                      style: 'destructive',
-                      onPress: async () => {
-                        try {
-                          await dataService.blockUser(organizerUid);
-                          invalidateEventFeedCache();
-                          showAlert('Blocked', 'You will no longer see or hear from them.');
-                          router.replace('/home');
-                        } catch {
-                          showAlert('Error', 'Could not block right now.');
-                        }
-                      },
-                    },
-                  ]
-                );
-              }}
-              style={styles.safetyBtn}
-              hitSlop={6}
-            >
-              <Ban size={13} color="#6b7280" />
-              <Text style={styles.safetyText}>Block organizer</Text>
-            </Pressable>
-          </View>
-        )}
-
-        <Pressable
-          onPress={primaryAction}
-          disabled={busy || ((ended || (isCancelled && !commitment)) && !isOrganizer)}
-          style={[
-            styles.btn,
-            isOrganizer
-              ? styles.btnIndigo
-              : ended || isCancelled
-              ? styles.btnGray
-              : commitment
-              ? styles.btnRed
-              : styles.btnBlack,
-            (busy || ((ended || (isCancelled && !commitment)) && !isOrganizer)) && styles.btnDisabled,
-          ]}
-        >
-          {busy ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.btnText}>{primaryLabel}</Text>
-          )}
-        </Pressable>
-      </ScrollView>
       <ReportDialog
-        visible={showReport}
-        onClose={() => setShowReport(false)}
+        visible={reporting}
+        onClose={() => setReporting(false)}
         targetType="event"
         targetId={String(event.id)}
         targetLabel={event.title}
@@ -593,224 +321,209 @@ export default function ActivityDetailScreen() {
   );
 }
 
-/** Chooses the status banner shown above the fold. */
-function buildBanner({
-  commitment,
-  ended,
-  isOrganizer,
+const openMap = (latitude: number, longitude: number) => {
+  Linking.openURL(`https://www.openstreetmap.org/directions?to=${latitude}%2C${longitude}`);
+};
+
+/** Where you stand, in a sentence, when there is something to say. */
+function Banner({
   event,
+  state,
+  rated,
 }: {
-  commitment: UserCommitment | null;
-  ended: boolean;
-  isOrganizer: boolean;
-  event: any;
+  event: Event;
+  state: Standing;
+  rated: boolean;
 }) {
-  // A cancellation is the most important thing on the screen — it outranks
-  // "you're going", which would otherwise still be showing.
-  if (event?.status === 'cancelled') {
-    return {
-      Icon: Ban,
-      title: 'This event was cancelled',
-      desc: event.cancellationReason
-        ? `The organizer said: ${event.cancellationReason}`
-        : 'The organizer called it off. You have not been charged.',
-      style: styles.bannerRed,
-    };
-  }
+  const { placeAt } = usePlaces();
+  const { user } = useAuth();
+  const place = placeAt(event.id);
+  const pending = Number(event.pendingCount || 0);
 
-  if (isOrganizer) {
-    const pending = Number(event.pendingCount || 0);
-    return {
-      Icon: Settings,
-      title: 'You are the organizer',
-      desc: pending
-        ? `${pending} ${pending === 1 ? 'person is' : 'people are'} waiting for your approval.`
-        : 'Manage attendees, approvals and the waitlist from here.',
-      style: styles.bannerIndigo,
-    };
-  }
+  const say: { hue: Hue; icon: IconName; title: string; body?: string; action?: React.ReactNode } | null =
+    state === 'off'
+      ? {
+          hue: 'danger',
+          icon: 'ban',
+          title: 'Cancelled',
+          body: (event as any).cancellationReason || 'The host had to call this one off.',
+        }
+      : state === 'in'
+        ? { hue: 'mint', icon: 'check', title: 'You’re in', body: 'Your place is confirmed. See you there.' }
+        : state === 'pay'
+          ? {
+              hue: 'coral',
+              icon: 'payment',
+              title: 'Your place is waiting',
+              body: `Pay ${formatPrice(event.cost)} to confirm it. It isn’t held until you do.`,
+            }
+          : state === 'asked'
+            ? { hue: 'indigo', icon: 'waiting', title: 'You’ve asked to join', body: 'You’ll hear as soon as the host decides.' }
+            : state === 'waiting'
+              ? { hue: 'indigo', icon: 'waiting', title: 'You’re on the waitlist', body: 'If a place opens up, it goes to whoever has waited longest.' }
+              : state === 'hosting' && pending > 0
+                ? {
+                    hue: 'coral',
+                    icon: 'person',
+                    title: pending === 1 ? 'Someone wants to come' : `${pending} people want to come`,
+                    body: 'They’re waiting to hear from you.',
+                  }
+                : state === 'over' && place?.status === 'confirmed' && !rated && !!user
+                  ? {
+                      hue: 'gold',
+                      icon: 'star',
+                      title: 'How was it?',
+                      body: 'Say something nice about the people who were there.',
+                      action: (
+                        <Button
+                          title="Rate it"
+                          size="sm"
+                          onPress={() => router.push({ pathname: '/post_event_rating', params: { eventId: String(event.id) } })}
+                        />
+                      ),
+                    }
+                  : state === 'over'
+                    ? { hue: 'indigo', icon: 'history', title: 'This one’s over', body: place ? 'You were there.' : undefined }
+                    : null;
 
-  if (ended && commitment?.status === 'confirmed') {
-    return {
-      Icon: CheckCircle,
-      title: 'You attended this event',
-      desc: 'Share how it went by rating the organizer.',
-      style: styles.bannerGreen,
-    };
-  }
+  if (!say) return null;
+  const look = wash(say.hue);
+  return (
+    <View style={[styles.banner, { backgroundColor: look.fill, borderColor: look.border }]}>
+      <Icon name={say.icon} size={22} color={look.ink} />
+      <View style={{ flex: 1 }}>
+        <Text style={[Type.subhead, { color: look.ink }]}>{say.title}</Text>
+        {!!say.body && <Text style={[Type.small, { color: Color.text2 }]}>{say.body}</Text>}
+      </View>
+      {say.action}
+    </View>
+  );
+}
 
-  if (!commitment) return null;
+function Fact({
+  icon,
+  title,
+  body,
+  aside,
+  onPress,
+}: {
+  icon: IconName;
+  title: string;
+  body?: string;
+  aside?: string;
+  onPress?: () => void;
+}) {
+  const inside = (
+    <>
+      <View style={styles.factIcon}>
+        <Icon name={icon} size={18} color={Color.indigoInk} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[Type.bodyStrong, { color: Color.text }]}>{title}</Text>
+        {!!body && <Text style={[Type.small, { color: Color.text2 }]}>{body}</Text>}
+      </View>
+      {!!aside && <Tag label={aside} hue="coral" small />}
+      {!!onPress && <Icon name="right" size={16} color={Color.text3} />}
+    </>
+  );
+  return onPress ? (
+    <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={`Directions to ${title}`} style={styles.fact}>
+      {inside}
+    </Pressable>
+  ) : (
+    <View style={styles.fact}>{inside}</View>
+  );
+}
 
-  if (commitment.paymentStatus === 'pending' && Number(event.cost) > 0) {
-    return {
-      Icon: AlertCircle,
-      title: 'Payment required',
-      desc: 'Your spot is held until payment completes.',
-      style: styles.bannerOrange,
-    };
-  }
+/** The activity's song: the same six seconds the feed plays, with its credit. */
+function Song({ event }: { event: Event }) {
+  const player = useRef<ClipPlayer | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const music = event.music!;
 
-  if (commitment.status === 'confirmed') {
-    return {
-      Icon: CheckCircle,
-      title: "You're going!",
-      desc: 'Your spot is confirmed. See you there.',
-      style: styles.bannerGreen,
-    };
-  }
+  useFocusEffect(
+    useCallback(() => {
+      player.current = createClipPlayer();
+      return () => {
+        player.current?.dispose();
+        setPlaying(false);
+      };
+    }, [])
+  );
 
-  if (commitment.status === 'waitlisted') {
-    return {
-      Icon: AlertCircle,
-      title: 'On the waitlist',
-      desc: "You'll be moved in automatically if a spot opens up.",
-      style: styles.bannerOrange,
-    };
-  }
-
-  if (commitment.status === 'declined') {
-    return {
-      Icon: AlertCircle,
-      title: 'Request declined',
-      desc: 'The organizer could not fit you in this time.',
-      style: styles.bannerRed,
-    };
-  }
-
-  return {
-    Icon: AlertCircle,
-    title: 'Pending approval',
-    desc: 'The organizer will review your request shortly.',
-    style: styles.bannerBlue,
+  const toggle = () => {
+    if (playing) player.current?.stop();
+    else {
+      player.current?.unlock();
+      player.current?.play({ uri: music.uri!, start: music.startAtSeconds ?? 0 });
+    }
+    setPlaying(!playing);
   };
+
+  return (
+    <Card style={styles.song}>
+      <IconButton name={playing ? 'pause' : 'play'} label={playing ? 'Stop the song' : 'Play the song'} tone="indigo" onPress={toggle} />
+      <View style={{ flex: 1 }}>
+        <Text style={[Type.bodyStrong, { color: Color.text }]} numberOfLines={1}>
+          {music.title}
+        </Text>
+        <Text style={[Type.small, { color: Color.text2 }]} numberOfLines={2}>
+          {music.attribution || music.artist || 'Picked by the host'}
+        </Text>
+      </View>
+      <Icon name="music" size={18} color={Color.text3} />
+    </Card>
+  );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  centered: { justifyContent: 'center', alignItems: 'center', padding: 24 },
-  header: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e5e7eb',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  screen: { flex: 1, backgroundColor: Color.ground },
+  wait: { flex: 1, justifyContent: 'center', backgroundColor: Color.ground },
+  hero: { height: 380, width: '100%', maxWidth: 1000, alignSelf: 'center', overflow: 'hidden', backgroundColor: Night.ground },
+  shade: {
+    backgroundColor: 'rgba(11,15,26,0.3)',
+    ...web({ backgroundImage: 'linear-gradient(180deg, rgba(11,15,26,.5), rgba(11,15,26,0) 34%, rgba(11,15,26,.82))' }),
   },
-  iconBtn: { padding: 8, borderRadius: 999 },
-  iconBtnNeutral: { backgroundColor: '#f3f4f6' },
-  heartIdle: { backgroundColor: '#f3f4f6' },
-  heartActive: { backgroundColor: '#fee2e2' },
+  heroTop: { flexDirection: 'row', gap: 9, paddingHorizontal: Space.gutter },
+  heroWords: { position: 'absolute', left: 0, right: 0, bottom: 40, gap: 7, width: '100%', maxWidth: Layout.page, marginHorizontal: 'auto', paddingHorizontal: Space.gutter },
+  kicker: { flexDirection: 'row', alignItems: 'center', gap: 7 },
 
-  hero: {
-    height: 200,
-    borderRadius: 14,
-    overflow: 'hidden',
-    backgroundColor: '#111827',
-    marginBottom: 12,
+  column: {
+    width: '100%',
+    maxWidth: Layout.page,
+    alignSelf: 'center',
+    marginTop: -22,
+    paddingTop: 22,
+    paddingHorizontal: Space.gutter,
+    gap: Space.xl,
+    borderTopLeftRadius: Radius.sheet,
+    borderTopRightRadius: Radius.sheet,
+    backgroundColor: Color.ground,
   },
-  heroMedia: { width: '100%', height: '100%', position: 'absolute' },
-
-  soundtrack: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#f9fafb',
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 4,
-  },
-  playBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#111827',
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 15, borderRadius: Radius.card, borderWidth: 1 },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  factIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.tile,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: Color.indigoWash,
   },
-  soundtrackTitle: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  soundtrackArtist: { fontSize: 12, color: '#6b7280', marginTop: 1 },
-  soundtrackCredit: { fontSize: 10, color: '#9ca3af', marginTop: 3, fontStyle: 'italic' },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  song: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  safety: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap' },
 
-  title: { textAlign: 'center', fontSize: 22, fontWeight: '700', color: '#111827', marginVertical: 12 },
-
-  bannerBase: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 14,
+  footer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: 12,
+    paddingHorizontal: Space.gutter,
+    borderTopWidth: 1,
+    borderTopColor: Color.line,
+    backgroundColor: Color.ground,
   },
-  bannerTitle: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  bannerDesc: { fontSize: 13, color: '#374151', marginTop: 2 },
-  bannerOrange: { backgroundColor: '#ffedd5', borderColor: '#fed7aa' },
-  bannerBlue: { backgroundColor: '#eff6ff', borderColor: '#bfdbfe' },
-  bannerGreen: { backgroundColor: '#dcfce7', borderColor: '#bbf7d0' },
-  bannerRed: { backgroundColor: '#fef2f2', borderColor: '#fecaca' },
-  bannerIndigo: { backgroundColor: '#eef2ff', borderColor: '#c7d2fe' },
-
-  orgRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: '#f9fafb',
-    marginBottom: 16,
-  },
-  orgAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#e5e7eb',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orgName: { fontSize: 15, fontWeight: '600', color: '#111827' },
-  msgBtn: { padding: 10, borderRadius: 999, backgroundColor: '#e5e7eb' },
-
-  h4: { fontSize: 15, fontWeight: '600', color: '#111827', marginBottom: 6 },
-  body: { fontSize: 14, color: '#374151', lineHeight: 20 },
-
-  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  detailTitle: { fontSize: 13, color: '#111827', fontWeight: '600' },
-  subtle: { fontSize: 12, color: '#6b7280', marginTop: 1 },
-  pendingHint: { fontSize: 12, color: '#4f46e5', fontWeight: '600', marginTop: 3 },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#f3f4f6',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  pillText: { fontSize: 11, color: '#4b5563', fontWeight: '600' },
-
-  tagsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tag: { backgroundColor: '#f3f4f6', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
-  tagText: { fontSize: 12, color: '#374151' },
-
-  btn: {
-    flexDirection: 'row',
-    gap: 8,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  btnText: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
-  btnBlack: { backgroundColor: '#111827' },
-  btnIndigo: { backgroundColor: '#4f46e5' },
-  btnGray: { backgroundColor: '#9ca3af' },
-  btnRed: { backgroundColor: '#dc2626' },
-  btnDisabled: { opacity: 0.6 },
-
-  safetyRow: { flexDirection: 'row', justifyContent: 'center', gap: 18, marginBottom: 14 },
-  safetyBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 6 },
-  safetyText: { fontSize: 12, color: '#6b7280', fontWeight: '600' },
+  footerInside: { flexDirection: 'row', gap: 10, width: '100%', maxWidth: Layout.page - Space.gutter * 2, alignSelf: 'center' },
 });

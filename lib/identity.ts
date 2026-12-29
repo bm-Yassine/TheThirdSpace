@@ -1,7 +1,7 @@
 /**
  * Deterministic visual identity for a user.
  *
- * Everyone previously rendered the same 👤 glyph, which made lists of people
+ * Everyone previously rendered the same head-and-shoulders glyph, which made lists of people
  * indistinguishable. A generated avatar has to be stable — the same person must
  * look the same on every screen and every device — so it is derived from their
  * uid rather than stored or randomised.

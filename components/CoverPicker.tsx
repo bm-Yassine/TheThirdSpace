@@ -1,33 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import {
-  Image,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { Check, Search, X } from 'lucide-react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Color, Radius, Space, Type } from '../constants/design';
+import { COVERS, coverUrl, searchCovers, type Cover, type CoverCategory } from '../lib/coverLibrary';
 import { CATEGORIES } from '../lib/taxonomy';
-import {
-  Cover,
-  CoverCategory,
-  COVERS,
-  coverUrl,
-  searchCovers,
-} from '../lib/coverLibrary';
-import { Palette, Radius, Space } from '../constants/design';
+import Icon from './Icon';
+import { Choice } from './ui/Chip';
+import Field from './ui/Field';
+import Sheet from './ui/Sheet';
 
-/**
- * Picking a cover image from the library.
- *
- * Mirrors MusicPicker so the two media choices in event creation behave the
- * same way. Opens filtered to the event's own category, because that is
- * almost always where the right picture is.
- */
+/** Picking a background from the library. Opens on the activity's own kind. */
 export default function CoverPicker({
   visible,
   onClose,
@@ -41,195 +23,97 @@ export default function CoverPicker({
   selectedId?: string;
   initialCategory?: CoverCategory | null;
 }) {
-  const [queryText, setQueryText] = useState('');
+  const [text, setText] = useState('');
   const [category, setCategory] = useState<CoverCategory | null>(initialCategory ?? null);
 
-  // Reopening after the organizer changes the event type should land on the
-  // new type, not on whatever was browsed last time.
-  React.useEffect(() => {
+  // Reopening after changing the kind of activity should land on the new one.
+  useEffect(() => {
     if (visible) {
       setCategory(initialCategory ?? null);
-      setQueryText('');
+      setText('');
     }
   }, [visible, initialCategory]);
 
-  const visibleCovers = useMemo(() => {
-    const searched = queryText.trim() ? searchCovers(queryText) : COVERS;
-    // A search is a deliberate act — let it reach outside the category filter.
-    return queryText.trim() || !category
-      ? searched
-      : searched.filter((cover) => cover.category === category);
-  }, [queryText, category]);
-
-  const categoriesWithCovers = useMemo(
-    () => CATEGORIES.filter((item) => COVERS.some((cover) => cover.category === item.id)),
-    []
-  );
+  const covers = useMemo(() => {
+    // A search is a deliberate act: let it reach outside the category.
+    if (text.trim()) return searchCovers(text);
+    return category ? COVERS.filter((cover) => cover.category === category) : COVERS;
+  }, [text, category]);
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Text style={styles.title}>Choose a cover</Text>
-            <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close">
-              <X size={20} color={Palette.muted} />
-            </Pressable>
-          </View>
+    <Sheet visible={visible} title="Choose a background" onClose={onClose} tall>
+      <Field icon="search" value={text} onChangeText={setText} placeholder="Search pictures" />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.filters}
+        contentContainerStyle={styles.filterRow}
+      >
+        <Choice label="All" selected={category === null} onPress={() => setCategory(null)} />
+        {CATEGORIES.map((item) => (
+          <Choice
+            key={item.id}
+            label={item.label}
+            icon={item.icon}
+            selected={category === item.id}
+            onPress={() => setCategory(item.id === category ? null : (item.id as CoverCategory))}
+          />
+        ))}
+      </ScrollView>
 
-          <View style={styles.searchBox}>
-            <Search size={16} color={Palette.muted} />
-            <TextInput
-              value={queryText}
-              onChangeText={setQueryText}
-              placeholder="Search covers"
-              placeholderTextColor={Palette.subtle}
-              style={styles.searchInput}
-            />
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.filterScroll}
-            contentContainerStyle={styles.filterRow}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.grid}>
+        {covers.length === 0 && (
+          <Text style={[Type.body, styles.none]}>No pictures match that. Try another word.</Text>
+        )}
+        {covers.map((cover) => (
+          <Pressable
+            key={cover.id}
+            onPress={() => onSelect(cover)}
+            accessibilityRole="button"
+            accessibilityLabel={cover.label}
+            accessibilityState={{ selected: cover.id === selectedId }}
+            style={({ pressed }) => [styles.tile, pressed && { transform: [{ scale: 0.97 }] }]}
           >
-            <Pressable
-              onPress={() => setCategory(null)}
-              style={[styles.chip, category === null && styles.chipOn]}
-            >
-              <Text style={[styles.chipText, category === null && styles.chipTextOn]}>All</Text>
-            </Pressable>
-            {categoriesWithCovers.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() =>
-                  setCategory(item.id === category ? null : (item.id as CoverCategory))
-                }
-                style={[styles.chip, category === item.id && styles.chipOn]}
-              >
-                <Text style={[styles.chipText, category === item.id && styles.chipTextOn]}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.grid}>
-            {visibleCovers.length === 0 ? (
-              <Text style={styles.empty}>No covers match that. Try another word.</Text>
-            ) : (
-              visibleCovers.map((cover) => {
-                const chosen = cover.id === selectedId;
-                return (
-                  <Pressable
-                    key={cover.id}
-                    onPress={() => onSelect(cover)}
-                    style={styles.tile}
-                    accessibilityRole="button"
-                    accessibilityLabel={cover.label}
-                  >
-                    <Image
-                      source={{ uri: coverUrl(cover, 'thumb') }}
-                      style={styles.thumb}
-                      resizeMode="cover"
-                    />
-                    {chosen && (
-                      <View style={styles.chosen}>
-                        <Check size={16} color={Palette.white} />
-                      </View>
-                    )}
-                    <Text style={styles.caption} numberOfLines={1}>
-                      {cover.label}
-                    </Text>
-                  </Pressable>
-                );
-              })
+            <Image
+              source={{ uri: coverUrl(cover, 'thumb') }}
+              style={[styles.thumb, cover.id === selectedId && styles.picked]}
+              resizeMode="cover"
+            />
+            {cover.id === selectedId && (
+              <View style={styles.tick}>
+                <Icon name="check" size={14} color={Color.onIndigo} />
+              </View>
             )}
-
-            <Text style={styles.licence}>
-              Photos from Unsplash, free to use under the Unsplash License.
+            <Text style={[Type.caption, { color: Color.text2 }]} numberOfLines={1}>
+              {cover.label}
             </Text>
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
+          </Pressable>
+        ))}
+        <Text style={[Type.caption, styles.licence]}>Photographs from Unsplash.</Text>
+      </ScrollView>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.5)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: Palette.white,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 26,
-    maxHeight: '86%',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  title: { fontSize: 17, fontWeight: '700', color: Palette.ink },
-
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Space.sm,
-    backgroundColor: Palette.surface,
-    borderRadius: Radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: Palette.ink, padding: 0 },
-
-  // Without flexGrow the row takes a share of the sheet's spare height, and
-  // without alignItems the chips then stretch to fill it as tall vertical
-  // pills. Both are needed for a row of chips that sits on one line.
-  filterScroll: { flexGrow: 0, flexShrink: 0 },
-  filterRow: { gap: 7, paddingVertical: 12, paddingRight: 8, alignItems: 'center' },
-  chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-    borderColor: Palette.border,
-  },
-  chipOn: { backgroundColor: Palette.ink, borderColor: Palette.ink },
-  chipText: { fontSize: 12, fontWeight: '600', color: Palette.mutedStrong },
-  chipTextOn: { color: Palette.white },
-
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Space.sm,
-    paddingBottom: 24,
-    justifyContent: 'space-between',
-  },
-  tile: { width: '48%', marginBottom: Space.md },
-  thumb: {
-    width: '100%',
-    aspectRatio: 3 / 2,
-    borderRadius: Radius.tile,
-    backgroundColor: Palette.surface,
-  },
-  chosen: {
+  // Without flexGrow the row takes a share of the sheet's spare height.
+  filters: { flexGrow: 0, flexShrink: 0 },
+  filterRow: { gap: 8, alignItems: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingBottom: 24 },
+  tile: { width: '48.5%', marginBottom: Space.lg, gap: 6 },
+  thumb: { width: '100%', aspectRatio: 3 / 2, borderRadius: Radius.control, backgroundColor: Color.raised2 },
+  picked: { borderWidth: 3, borderColor: Color.indigo },
+  tick: {
     position: 'absolute',
-    top: 6,
-    right: 6,
+    top: 9,
+    right: 9,
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: Palette.accentDeep,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: Color.indigo,
   },
-  caption: { fontSize: 11, color: Palette.muted, marginTop: 4 },
-
-  empty: { fontSize: 13, color: Palette.muted, paddingVertical: 24, textAlign: 'center', width: '100%' },
-  licence: { fontSize: 11, color: Palette.subtle, width: '100%', marginTop: 4 },
+  none: { width: '100%', color: Color.text2, textAlign: 'center', paddingVertical: 32 },
+  licence: { width: '100%', color: Color.text3 },
 });

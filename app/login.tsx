@@ -1,63 +1,69 @@
-// screens/LoginScreen.tsx
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, TouchableOpacity, Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { router } from 'expo-router';
+
 import { authService, dataService } from '../Backend/firebase';
+import Icon from '../components/Icon';
+import Button, { IconButton } from '../components/ui/Button';
+import Enter from '../components/ui/Enter';
+import Field from '../components/ui/Field';
+import Mark from '../components/ui/Mark';
+import { eased, type PressState } from '../components/ui/web';
+import { Color, Radius, Shadow, Space, TouchTarget, Type } from '../constants/design';
 import { useGoogleSignIn } from '../lib/googleAuth';
 
-export default function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+type Mode = 'login' | 'signup';
+
+export default function LoginScreen() {
+  const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const toggle = () => {
-    setMode((m) => (m === 'login' ? 'signup' : 'login'));
-    setErr(null);
-    setDisplayName('');
+  const signingUp = mode === 'signup';
+
+  const say = (problem: string | null, good: string | null = null) => {
+    setError(problem);
+    setNotice(good);
   };
 
   const submit = async () => {
-    if (!email || !password) {
-      setErr('Please fill in all fields');
-      return;
-    }
-
-    if (mode === 'signup' && !displayName.trim()) {
-      setErr('Please enter your name');
-      return;
-    }
+    if (signingUp && !displayName.trim()) return say('Enter the name people will see.');
+    if (!email.trim() || !password) return say('Enter your email and password.');
 
     setBusy(true);
-    setErr(null);
+    say(null);
     try {
-      let authUser = null;
-      if (mode === 'login') {
-        const credential = await authService.signIn(email.trim(), password);
-        authUser = credential.user;
-      } else {
-        const credential = await authService.signUp(email.trim(), password, displayName.trim());
-        authUser = credential.user;
-      }
+      const credential = signingUp
+        ? await authService.signUp(email.trim(), password, displayName.trim())
+        : await authService.signIn(email.trim(), password);
 
-      if (authUser) {
+      if (credential.user) {
         await dataService.ensureUserProfileFromAuthUser(
-          authUser,
-          mode === 'signup' ? displayName.trim() : undefined
+          credential.user,
+          signingUp ? displayName.trim() : undefined
         );
       }
 
       // A new account goes through onboarding so the feed has something to
       // rank on; an existing one has already been through it.
-      router.replace(mode === 'signup' ? '/onboarding' : '/home');
-    } catch (e: any) {
-      console.log('Auth error:', e); // Debug log
-      const errorMessage = mapAuthError(e?.code) || `Authentication failed: ${e?.message || 'Unknown error'}`;
-      setErr(errorMessage);
+      router.replace(signingUp ? '/onboarding' : '/home');
+    } catch (problem: any) {
+      console.warn('Sign-in failed:', problem?.code || problem);
+      say(explain(problem?.code));
     } finally {
       setBusy(false);
     }
@@ -70,393 +76,293 @@ export default function LoginScreen({ onSuccess }: { onSuccess?: () => void }) {
     },
     onError: (message) => {
       setBusy(false);
-      setErr(message);
+      say(message);
     },
   });
 
-  const handleGoogleSignIn = () => {
-    setErr(null);
-    setBusy(true);
-    google.signIn();
-  };
-
   const forgot = async () => {
-    if (!email) return setErr('Enter your email first.');
+    if (!email.trim()) return say('Enter your email above, then press this again.');
     setBusy(true);
-    setErr(null);
+    say(null);
     try {
       await authService.resetPassword(email.trim());
-      setErr('Password reset email sent.');
-    } catch (e: any) {
-      setErr(mapAuthError(e?.code) || 'Could not send reset email.');
+      // The same words whether or not the address has an account, so this
+      // cannot be used to find out who is a member.
+      say(null, 'If that address has an account, a reset link is on its way.');
+    } catch (problem: any) {
+      say(
+        problem?.code === 'auth/user-not-found'
+          ? null
+          : explain(problem?.code),
+        problem?.code === 'auth/user-not-found'
+          ? 'If that address has an account, a reset link is on its way.'
+          : null
+      );
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView style={styles.container}
-      behavior={Platform.select({ ios: 'padding', android: undefined })}>
-      <View style={styles.background}>
-        <View style={styles.logoContainer}>
-          <View style={styles.logo}>
-            <Image
-              source={require('../assets/images/logo-mark-light.png')}
-              style={styles.logoImage}
-              resizeMode="contain"
-            />
-          </View>
-          <Text style={styles.appName}>The Third Space</Text>
-          <Text style={styles.tagline}>Discover Amazing Events</Text>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.select({ ios: 'padding', default: undefined })}
+    >
+      <Backdrop />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.close}>
+          <IconButton
+            name="close"
+            label="Look around without signing in"
+            onPress={() => router.replace('/home')}
+          />
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.title}>{mode === 'login' ? 'Welcome Back!' : 'Join the Community'}</Text>
-          <Text style={styles.subtitle}>
-            {mode === 'login' ? 'Sign in to discover events near you' : 'Create your account and start exploring'}
+        <Enter style={styles.brand}>
+          <Mark size={74} breathing />
+          <Text accessibilityRole="header" style={[Type.hero, styles.center, { color: Color.text }]}>
+            The Third Space
           </Text>
+          <Text style={[Type.body, styles.center, { color: Color.text2 }]}>
+            {signingUp ? 'Find what’s on, and who’s going.' : 'Good to see you again.'}
+          </Text>
+        </Enter>
 
+        <Enter index={1} style={styles.card}>
           {/*
-            Shown only when a client ID exists for this platform. A dead
-            primary action is the worst thing a new user can meet, so the
-            button is absent rather than disabled when Google is unconfigured.
+            Present only when a client ID exists for this platform. A dead
+            first button is the worst thing a new person can meet.
           */}
           {google.available && (
             <>
-              <TouchableOpacity
-                style={[styles.googleButton, (!google.ready || busy) && { opacity: 0.6 }]}
-                onPress={handleGoogleSignIn}
+              <Pressable
+                onPress={() => {
+                  say(null);
+                  setBusy(true);
+                  google.signIn();
+                }}
                 disabled={!google.ready || busy}
+                accessibilityRole="button"
+                accessibilityLabel="Continue with Google"
+                style={(state) => [
+                  styles.google,
+                  eased,
+                  (state as PressState).hovered && { borderColor: Color.indigoLine },
+                  state.pressed && { transform: [{ scale: 0.98 }] },
+                  (!google.ready || busy) && { opacity: 0.5 },
+                ]}
               >
-                <Image
-                  source={{ uri: 'https://developers.google.com/identity/images/g-logo.png' }}
-                  style={styles.googleIcon}
-                />
-                <Text style={styles.googleButtonText}>Continue with Google</Text>
-              </TouchableOpacity>
+                <GoogleMark />
+                <Text style={[Type.button, { color: Color.text }]}>Continue with Google</Text>
+              </Pressable>
 
               <View style={styles.divider}>
-                <View style={styles.dividerLine} />
-                <Text style={styles.dividerText}>or</Text>
-                <View style={styles.dividerLine} />
+                <View style={styles.line} />
+                <Text style={[Type.small, { color: Color.text3 }]}>or with your email</Text>
+                <View style={styles.line} />
               </View>
             </>
           )}
 
-          {mode === 'signup' && (
-            <Text style={styles.consent}>
-              By creating an account you agree to our{' '}
+          {signingUp && (
+            <Field
+              label="Name"
+              value={displayName}
+              onChangeText={setDisplayName}
+              autoCapitalize="words"
+              autoComplete="name"
+              placeholder="What people will call you"
+            />
+          )}
+          <Field
+            label="Email"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            autoComplete="email"
+            keyboardType="email-address"
+            placeholder="you@example.com"
+          />
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            autoComplete={signingUp ? 'new-password' : 'current-password'}
+            placeholder={signingUp ? 'At least 6 characters' : 'Your password'}
+            onSubmitEditing={submit}
+            trailing={
+              <Pressable
+                onPress={() => setShowPassword((shown) => !shown)}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+              >
+                <Icon name={showPassword ? 'eyeOff' : 'eye'} size={19} color={Color.text2} />
+              </Pressable>
+            }
+          />
+
+          {!!error && (
+            <View accessibilityLiveRegion="polite" style={[styles.message, styles.problem]}>
+              <Icon name="alert" size={17} color={Color.dangerInk} />
+              <Text style={[Type.small, { flex: 1, color: Color.dangerInk }]}>{error}</Text>
+            </View>
+          )}
+          {!!notice && (
+            <View accessibilityLiveRegion="polite" style={[styles.message, styles.good]}>
+              <Icon name="mail" size={17} color={Color.mintInk} />
+              <Text style={[Type.small, { flex: 1, color: Color.mintInk }]}>{notice}</Text>
+            </View>
+          )}
+
+          <Button title={signingUp ? 'Create account' : 'Sign in'} onPress={submit} busy={busy} />
+
+          {signingUp ? (
+            <Text style={[Type.small, styles.center, { color: Color.text3 }]}>
+              By creating an account you agree to the{' '}
               <Text
-                style={styles.consentLink}
+                accessibilityRole="link"
+                style={styles.inlineLink}
                 onPress={() => router.push({ pathname: '/legal', params: { tab: 'terms' } })}
               >
-                Terms of Use
+                terms
               </Text>{' '}
               and{' '}
               <Text
-                style={styles.consentLink}
+                accessibilityRole="link"
+                style={styles.inlineLink}
                 onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}
               >
-                Privacy Policy
+                privacy policy
               </Text>
-              .
+              . You must be 18 or over.
             </Text>
+          ) : (
+            <Button title="Forgot your password?" variant="quiet" size="sm" onPress={forgot} disabled={busy} />
           )}
+        </Enter>
 
-          <View style={styles.form}>
-            {mode === 'signup' && (
-              <View style={styles.inputContainer}>
-                <Text style={styles.label}>Name</Text>
-                <TextInput
-                  value={displayName}
-                  onChangeText={setDisplayName}
-                  autoCapitalize="words"
-                  placeholder="Enter your name"
-                  placeholderTextColor="#9ca3af"
-                  style={styles.input}
-                />
-              </View>
-            )}
-
-            <View style={styles.inputContainer}>
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                placeholder="Enter your email"
-                placeholderTextColor="#9ca3af"
-                style={styles.input}
-              />
-            </View>
-
-            <View style={styles.inputContainer}>
-              <Text style={styles.label}>Password</Text>
-              <TextInput
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                placeholder="Enter your password"
-                placeholderTextColor="#9ca3af"
-                style={styles.input}
-              />
-            </View>
-
-            {!!err && (
-              <View style={styles.errorContainer}>
-                <Text style={styles.error}>{err}</Text>
-              </View>
-            )}
-
-            <TouchableOpacity
-              style={[styles.primaryButton, busy && styles.buttonDisabled]}
-              onPress={submit}
-              disabled={busy}
-            >
-              {busy ? (
-                <ActivityIndicator color="#ffffff" />
-              ) : (
-                <Text style={styles.primaryButtonText}>
-                  {mode === 'login' ? 'Sign In' : 'Create Account'}
-                </Text>
-              )}
-            </TouchableOpacity>
-
-            {mode === 'login' && (
-              <TouchableOpacity style={styles.forgotButton} onPress={forgot}>
-                <Text style={styles.forgotText}>Forgot password?</Text>
-              </TouchableOpacity>
-            )}
-
-            <TouchableOpacity style={styles.switchModeButton} onPress={toggle}>
-              <Text style={styles.switchModeText}>
-                {mode === 'login'
-                  ? "Don't have an account? Sign up"
-                  : 'Already have an account? Sign in'
-                }
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
+        <Enter index={2} style={styles.switch}>
+          <Text style={[Type.body, { color: Color.text2 }]}>
+            {signingUp ? 'Already have an account?' : 'New here?'}
+          </Text>
+          <Button
+            title={signingUp ? 'Sign in' : 'Create an account'}
+            variant="quiet"
+            size="sm"
+            onPress={() => {
+              setMode(signingUp ? 'login' : 'signup');
+              say(null);
+            }}
+          />
+        </Enter>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-function mapAuthError(code?: string): string | null {
+/** Three rings, one per hue, meeting behind the form. */
+function Backdrop() {
+  return (
+    <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', pointerEvents: 'none' }]}>
+      <View style={[styles.halo, { top: -170, alignSelf: 'center', borderColor: Color.indigoWash }]} />
+      <View style={[styles.halo, { top: 40, left: -230, borderColor: Color.coralWash }]} />
+      <View style={[styles.halo, { top: 40, right: -230, borderColor: Color.mintWash }]} />
+    </View>
+  );
+}
+
+/** Google's own mark, which its branding rules require unaltered. */
+function GoogleMark() {
+  return (
+    <Svg width={19} height={19} viewBox="0 0 48 48">
+      <Path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <Path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <Path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <Path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </Svg>
+  );
+}
+
+function explain(code?: string): string {
   switch (code) {
-    case 'auth/invalid-email': return 'Invalid email address.';
+    case 'auth/invalid-email':
+      return 'That doesn’t look like an email address.';
     case 'auth/user-not-found':
-    case 'auth/wrong-password': return 'Incorrect email or password.';
-    case 'auth/weak-password': return 'Password should be at least 6 characters.';
-    case 'auth/email-already-in-use': return 'Email already in use.';
-    case 'auth/too-many-requests': return 'Too many attempts. Try again later.';
-    default: return null;
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'That email and password don’t match an account.';
+    case 'auth/weak-password':
+      return 'Use at least 6 characters for your password.';
+    case 'auth/email-already-in-use':
+      return 'There’s already an account with that email. Sign in instead.';
+    case 'auth/too-many-requests':
+      return 'Too many tries. Wait a few minutes, or reset your password.';
+    case 'auth/network-request-failed':
+      return 'No connection. Check your internet and try again.';
+    default:
+      return 'Something went wrong signing you in. Try again.';
   }
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#6366f1',
-  },
-  background: {
-    flex: 1,
+  screen: { flex: 1, backgroundColor: Color.ground },
+  content: {
+    flexGrow: 1,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
+    paddingHorizontal: Space.gutter,
+    paddingVertical: 40,
+    gap: Space.xl,
   },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  logo: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: 'transparent',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-    overflow: 'hidden',
-  },
-  logoImage: {
-    width: 56,
-    height: 56,
-  },
-  appName: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#ffffff',
-    marginBottom: 4,
-  },
-  tagline: {
-    fontSize: 16,
-    color: 'rgba(255, 255, 255, 0.8)',
-  },
+  close: { position: 'absolute', top: 18, right: 18, zIndex: 2 },
+  center: { textAlign: 'center' },
+  halo: { position: 'absolute', width: 420, height: 420, borderRadius: 210, borderWidth: 40 },
+
+  brand: { alignItems: 'center', gap: 10 },
   card: {
     width: '100%',
-    maxWidth: 400,
-    backgroundColor: '#ffffff',
-    borderRadius: 24,
-    padding: 32,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 10,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 20,
-    elevation: 10,
+    maxWidth: 420,
+    gap: Space.lg,
+    padding: 22,
+    borderRadius: Radius.sheet,
+    borderWidth: 1,
+    borderColor: Color.line,
+    backgroundColor: Color.raised,
+    ...Shadow.float,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#1f2937',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#6b7280',
-    textAlign: 'center',
-    marginBottom: 24,
-  },
-  consent: {
-    fontSize: 11.5,
-    color: '#6b7280',
-    lineHeight: 17,
-    marginBottom: 14,
-    textAlign: 'center',
-  },
-  consentLink: { color: '#6366f1', fontWeight: '600' },
 
-  googleButton: {
+  google: {
+    minHeight: TouchTarget.comfortable,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    marginBottom: 20,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    gap: 11,
+    borderRadius: Radius.pill,
+    borderWidth: 1.5,
+    borderColor: Color.lineStrong,
+    backgroundColor: Color.raised,
   },
-  googleIcon: {
-    width: 20,
-    height: 20,
-    marginRight: 12,
-  },
-  googleButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#374151',
-  },
-  comingSoonText: {
-    fontSize: 12,
-    color: '#6b7280',
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  divider: {
+  divider: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  line: { flex: 1, height: 1, backgroundColor: Color.line },
+
+  message: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 24,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#e5e7eb',
-  },
-  dividerText: {
-    paddingHorizontal: 16,
-    fontSize: 14,
-    color: '#6b7280',
-  },
-  form: {
-    width: '100%',
-  },
-  inputContainer: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#374151',
-    marginBottom: 8,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    fontSize: 16,
-    backgroundColor: '#f9fafb',
-    color: '#111827',
-  },
-  errorContainer: {
-    backgroundColor: '#fef2f2',
-    borderRadius: 8,
+    gap: 9,
     padding: 12,
-    marginBottom: 16,
+    borderRadius: Radius.tile,
     borderWidth: 1,
-    borderColor: '#fecaca',
   },
-  error: {
-    color: '#dc2626',
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  primaryButton: {
-    backgroundColor: '#6366f1',
-    borderRadius: 12,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: '#6366f1',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  buttonDisabled: {
-    backgroundColor: '#9ca3af',
-    shadowOpacity: 0,
-    elevation: 0,
-  },
-  primaryButtonText: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  forgotButton: {
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  forgotText: {
-    color: '#6366f1',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  switchModeButton: {
-    alignItems: 'center',
-  },
-  switchModeText: {
-    color: '#6b7280',
-    fontSize: 14,
-  },
+  problem: { backgroundColor: Color.dangerWash, borderColor: Color.dangerLine },
+  good: { backgroundColor: Color.mintWash, borderColor: Color.mintLine },
+
+  inlineLink: { color: Color.indigoInk, fontWeight: '600' },
+  switch: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' },
 });

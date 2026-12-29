@@ -1,411 +1,301 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  StyleSheet,
-  ActivityIndicator,
-} from 'react-native';
-import { ArrowLeft, Star, CheckCircle } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+
 import { dataService } from '../Backend/firebase';
+import Avatar from '../components/Avatar';
+import EventCard from '../components/EventCard';
+import Icon from '../components/Icon';
+import StampRow from '../components/StampRow';
+import Button from '../components/ui/Button';
+import Enter from '../components/ui/Enter';
+import Mark from '../components/ui/Mark';
+import Ring from '../components/ui/Ring';
+import Screen, { Empty, Loading } from '../components/ui/Screen';
+import { eased } from '../components/ui/web';
+import { Color, Radius, Type, wash } from '../constants/design';
+import { showAlert } from '../lib/alert';
 import { useAuth } from '../lib/auth';
 import { hasEventEnded } from '../lib/eventTime';
-import type { Attendee } from '../lib/types';
+import { usePlaces } from '../lib/places';
 import { qualitiesFor, type Quality } from '../lib/ratingQualities';
-import Avatar from '../components/Avatar';
-import { showAlert } from '../lib/alert';
+import { rankEvents } from '../lib/recommend';
+import { newlyEarned, type Stamp } from '../lib/stamps';
+import { forgetTaste, useTaste } from '../lib/taste';
+import { expandInterests } from '../lib/taxonomy';
+import type { Attendee, Event } from '../lib/types';
+import { useEventFeed } from '../lib/useEventFeed';
 
-type Person = {
-  uid: string;
-  name: string;
-  photoURL?: string | null;
-  role: 'organizer' | 'attendee';
-};
+type Person = { uid: string; name: string; photoURL?: string | null; role: 'organizer' | 'attendee' };
+type Said = { quality?: Quality; stars?: number };
 
-const STAR_VALUES = [1, 2, 3, 4, 5];
+/** More than this is a form, not a kindness. */
+const MOST = 8;
 
-export default function PostEventRatingScreen() {
-  const params = useLocalSearchParams();
-  const eventId = String(params.eventId || '');
+/**
+ * After it is over: something good about each person, one at a time.
+ *
+ * The host is asked about the people who came; everyone else about the host
+ * and then each other. Any of them can be passed over.
+ */
+export default function RatingScreen() {
+  const eventId = String(useLocalSearchParams().eventId || '');
   const { user, initializing } = useAuth();
-
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [event, setEvent] = useState<any | null>(null);
+  const { met } = useTaste();
+  const [event, setEvent] = useState<Event | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [selections, setSelections] = useState<
-    Record<string, { quality: Quality; stars: number }>
-  >({});
-  const [isComplete, setIsComplete] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [at, setAt] = useState(0);
+  const [said, setSaid] = useState<Record<string, Said>>({});
+  const [state, setState] = useState<'loading' | 'asking' | 'saving' | 'done' | { cannot: string }>('loading');
+  const [stamps, setStamps] = useState<Stamp[]>([]);
 
   const load = useCallback(async () => {
-    if (!eventId || !user) {
-      setLoading(false);
-      return;
+    if (!user) return setState({ cannot: 'Sign in to rate the people you met.' });
+    const found = (await dataService.getEvent(eventId)) as Event | null;
+    if (!found) return setState({ cannot: 'This activity is no longer here.' });
+    setEvent(found);
+    if (!hasEventEnded(found)) return setState({ cannot: 'You can rate people once it’s over.' });
+    if (await dataService.hasRatedEvent(eventId)) return setState({ cannot: 'You’ve already done this one. Thank you.' });
+
+    const came: Attendee[] = await dataService.getEventParticipants(eventId, 'confirmed');
+    const hosting = found.createdBy === user.uid;
+    if (!hosting && !came.some((person) => person.uid === user.uid)) {
+      return setState({ cannot: 'Only people who were there can rate it.' });
     }
 
-    try {
-      const eventData: any = await dataService.getEvent(eventId);
-      if (!eventData) {
-        setError('This event could not be found.');
-        return;
-      }
-      setEvent(eventData);
-
-      if (!hasEventEnded(eventData)) {
-        setError('You can rate people once the event has finished.');
-        return;
-      }
-
-      if (await dataService.hasRatedEvent(eventId)) {
-        setError('You have already rated this event. Thanks!');
-        return;
-      }
-
-      const isOrganizer = eventData.createdBy === user.uid;
-
-      if (isOrganizer) {
-        // Organizers rate everyone who actually showed up.
-        const confirmed: Attendee[] = await dataService.getEventParticipants(eventId, 'confirmed');
-        const rateable = confirmed.filter((attendee) => attendee.uid !== user.uid);
-        if (rateable.length === 0) {
-          setError('Nobody attended this event, so there is nobody to rate.');
-          return;
-        }
-        setPeople(
-          rateable.map((attendee) => ({
-            uid: attendee.uid,
-            name: attendee.name,
-            photoURL: attendee.photoURL,
-            role: 'attendee' as const,
-          }))
-        );
-        return;
-      }
-
-      // Attendees rate the organizer, but only if they actually attended.
-      const commitment = await dataService.getUserCommitment(eventId);
-      if (commitment?.status !== 'confirmed') {
-        setError('Only confirmed attendees can rate this event.');
-        return;
-      }
-
-      const organizerUid = eventData.createdBy || eventData.organizer?.uid;
-      if (!organizerUid) {
-        setError('This event has no organizer profile to rate.');
-        return;
-      }
-
-      setPeople([
-        {
-          uid: organizerUid,
-          name: eventData.organizer?.name || 'Organizer',
-          photoURL: eventData.organizer?.photoURL,
-          role: 'organizer',
-        },
-      ]);
-    } catch {
-      setError('Something went wrong loading this event.');
-    } finally {
-      setLoading(false);
-    }
-  }, [eventId, user]);
+    const others: Person[] = came
+      .filter((person) => person.uid !== user.uid && person.uid !== found.createdBy)
+      // People you already know first: you are likelier to have something to say.
+      .sort((a, b) => Number(met.has(b.uid)) - Number(met.has(a.uid)))
+      .map((person) => ({ uid: person.uid, name: person.name, photoURL: person.photoURL, role: 'attendee' }));
+    const host: Person[] =
+      hosting || !found.createdBy
+        ? []
+        : [{ uid: found.createdBy, name: found.organizer.name, photoURL: found.organizer.photoURL, role: 'organizer' }];
+    const list = [...host, ...others].slice(0, MOST);
+    if (!list.length) return setState({ cannot: 'There was nobody else there to rate.' });
+    setPeople(list);
+    setState('asking');
+  }, [eventId, user, met]);
 
   useEffect(() => {
-    if (initializing) return;
-    if (!user) {
-      setLoading(false);
-      setError('Please sign in to rate this event.');
-      return;
-    }
-    load();
-  }, [initializing, user, load]);
+    if (!initializing && state === 'loading') load().catch(() => setState({ cannot: 'That didn’t load. Try again in a moment.' }));
+  }, [initializing, load, state]);
 
-  const currentPerson = people[currentIndex];
-  const options = qualitiesFor(currentPerson?.role === 'organizer' ? 'organizer' : 'attendee');
-  const currentSelection = currentPerson ? selections[currentPerson.uid] : undefined;
-  const isLast = currentIndex === people.length - 1;
-  const progressPct = people.length ? ((currentIndex + 1) / people.length) * 100 : 0;
-
-  const setQuality = (quality: Quality) => {
-    if (!currentPerson) return;
-    setSelections((prev) => ({
-      ...prev,
-      [currentPerson.uid]: { quality, stars: prev[currentPerson.uid]?.stars ?? 5 },
-    }));
-  };
-
-  const setStars = (stars: number) => {
-    if (!currentPerson) return;
-    setSelections((prev) => {
-      const existing = prev[currentPerson.uid];
-      if (!existing) return prev;
-      return { ...prev, [currentPerson.uid]: { ...existing, stars } };
-    });
-  };
-
-  const submitAll = async (finalSelections: typeof selections) => {
+  const save = async (final: Record<string, Said>) => {
     const entries = people
-      .map((person) => {
-        const selection = finalSelections[person.uid];
-        if (!selection) return null;
-        return {
-          rateeUid: person.uid,
-          rateeRole: person.role,
-          qualityId: selection.quality.id,
-          qualityLabel: selection.quality.label,
-          qualityEmoji: selection.quality.emoji,
-          stars: selection.stars,
-        };
-      })
-      .filter(Boolean) as Parameters<typeof dataService.submitRatings>[1];
+      .filter((person) => final[person.uid]?.quality)
+      .map((person) => ({
+        rateeUid: person.uid,
+        rateeRole: person.role,
+        qualityId: final[person.uid].quality!.id,
+        qualityLabel: final[person.uid].quality!.label,
+        stars: final[person.uid].stars ?? 5,
+      }));
 
-    if (entries.length === 0) {
-      router.back();
-      return;
-    }
-
-    setSubmitting(true);
+    setState('saving');
     try {
       await dataService.submitRatings(eventId, entries);
-      setIsComplete(true);
-      setTimeout(() => router.back(), 1800);
-    } catch {
-      showAlert('Could not save', 'Your ratings did not save. Please try again.');
-    } finally {
-      setSubmitting(false);
+      forgetTaste();
+      if (user) setStamps(await stampsFrom(user.uid, eventId).catch(() => []));
+      setState('done');
+    } catch (error: any) {
+      setState('asking');
+      showAlert('That didn’t save', error?.message || 'Your answers are still here. Try again.');
     }
   };
 
-  const onNext = () => {
-    if (!currentSelection) return;
-    if (isLast) return submitAll(selections);
-    setCurrentIndex((index) => index + 1);
-  };
-
-  const onSkip = () => {
-    if (isLast) return submitAll(selections);
-    setCurrentIndex((index) => index + 1);
-  };
-
-  if (initializing || loading) {
+  if (typeof state === 'object') {
     return (
-      <View style={[styles.screen, styles.centered]}>
-        <ActivityIndicator size="large" color="#6366f1" />
-      </View>
+      <Screen back title="How was it?">
+        <Empty icon="star" title="Nothing to rate here" body={state.cannot} action={<Button title="Go back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))} />} />
+      </Screen>
     );
   }
-
-  if (error) {
+  if (state === 'loading' || state === 'saving' || !event) {
     return (
-      <View style={[styles.screen, styles.centered]}>
-        <Text style={styles.emptyTitle}>Nothing to rate</Text>
-        <Text style={styles.emptyBody}>{error}</Text>
-        <Pressable onPress={() => router.back()} style={[styles.primaryBtn, { marginTop: 20 }]}>
-          <Text style={styles.primaryBtnText}>Go back</Text>
-        </Pressable>
-      </View>
+      <Screen back title="How was it?">
+        <Loading label={state === 'saving' ? 'Passing it on' : undefined} />
+      </Screen>
     );
   }
+  if (state === 'done') return <Afterwards stamps={stamps} justDone={String(event.id)} />;
 
-  if (isComplete) {
-    return (
-      <View style={[styles.screen, styles.centered]}>
-        <CheckCircle size={56} color="#16a34a" />
-        <Text style={[styles.emptyTitle, { marginTop: 16 }]}>Thanks for the feedback</Text>
-        <Text style={styles.emptyBody}>
-          Your ratings help everyone find better events and better people.
-        </Text>
-      </View>
-    );
-  }
-
-  if (!currentPerson) {
-    return (
-      <View style={[styles.screen, styles.centered]}>
-        <Text style={styles.emptyTitle}>Nobody to rate</Text>
-        <Pressable onPress={() => router.back()} style={[styles.primaryBtn, { marginTop: 20 }]}>
-          <Text style={styles.primaryBtnText}>Go back</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  const person = people[at];
+  const answer = said[person.uid] ?? {};
+  const last = at === people.length - 1;
+  const first = person.name.split(' ')[0];
+  const next = (values: Record<string, Said>) => (last ? save(values) : setAt(at + 1));
 
   return (
-    <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <ArrowLeft size={22} color="#111827" />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {event?.title || 'Rate this event'}
-          </Text>
-          <Text style={styles.headerMeta}>
-            {currentIndex + 1} of {people.length}
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.progressTrack}>
-        <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
-      </View>
-
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-        <View style={styles.personCard}>
-          <Avatar
-            uid={currentPerson.uid}
-            name={currentPerson.name}
-            photoURL={currentPerson.photoURL}
-            size={76}
+    <Screen
+      back={at > 0 ? () => setAt(at - 1) : true}
+      title={event.title}
+      subtitle={people.length > 1 ? `${at + 1} of ${people.length}` : undefined}
+      footer={
+        <View style={styles.footer}>
+          <Button
+            title={last ? 'Finish without' : 'Skip'}
+            variant="secondary"
+            grow
+            onPress={() => {
+              const without = { ...said };
+              delete without[person.uid];
+              setSaid(without);
+              next(without);
+            }}
           />
-          <Text style={styles.personName}>{currentPerson.name}</Text>
-          <Text style={styles.personRole}>
-            {currentPerson.role === 'organizer' ? 'Organized this event' : 'Attended this event'}
+          <Button title={last ? 'Done' : 'Next'} grow disabled={!answer.quality} onPress={() => next(said)} />
+        </View>
+      }
+    >
+      <Enter key={person.uid} style={{ gap: 22 }}>
+        <View style={styles.who}>
+          <Ring progress={(at + (answer.quality ? 1 : 0.5)) / people.length} size={112} thickness={5}>
+            <Avatar uid={person.uid} name={person.name} photoURL={person.photoURL} size={90} />
+          </Ring>
+          <Text accessibilityRole="header" style={[Type.title, { color: Color.text, textAlign: 'center' }]}>
+            What stood out about {first}?
           </Text>
+          <Text style={[Type.body, { color: Color.text2 }]}>{person.role === 'organizer' ? 'Hosted it' : 'Was there too'}</Text>
         </View>
 
-        <Text style={styles.sectionTitle}>
-          What stood out about {currentPerson.name.split(' ')[0]}?
-        </Text>
-
-        <View style={{ gap: 10, marginBottom: 24 }}>
-          {options.map((option) => {
-            const selected = currentSelection?.quality.id === option.id;
+        <View style={styles.qualities}>
+          {qualitiesFor(person.role).map((quality) => {
+            const on = answer.quality?.id === quality.id;
+            const look = wash(quality.hue);
             return (
               <Pressable
-                key={option.id}
-                onPress={() => setQuality(option)}
-                style={[styles.qualityCard, selected && styles.qualityCardSelected]}
+                key={quality.id}
+                onPress={() => setSaid({ ...said, [person.uid]: { ...answer, quality } })}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={quality.label}
+                style={({ pressed }) => [
+                  styles.quality,
+                  eased,
+                  on && { borderColor: look.ink, backgroundColor: look.fill },
+                  pressed && { transform: [{ scale: 0.97 }] },
+                ]}
               >
-                <View style={[styles.qualityIcon, { backgroundColor: option.tint[0] }]}>
-                  <option.Icon size={19} color={option.tint[1]} />
+                <View style={[styles.qualityIcon, { backgroundColor: look.fill }]}>
+                  <Icon name={quality.icon} size={22} color={look.ink} />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.qualityLabel, selected && styles.qualityLabelSelected]}>
-                    {option.label}
-                  </Text>
-                  <Text style={styles.qualityDesc}>{option.description}</Text>
-                </View>
+                <Text style={[Type.smallStrong, { color: Color.text, textAlign: 'center' }]}>{quality.label}</Text>
               </Pressable>
             );
           })}
         </View>
 
-        {currentSelection && (
-          <View style={{ marginBottom: 26 }}>
-            <Text style={styles.sectionTitle}>Overall</Text>
-            <View style={styles.starRow}>
-              {STAR_VALUES.map((value) => (
-                <Pressable key={value} onPress={() => setStars(value)} hitSlop={6}>
-                  <Star
-                    size={32}
-                    color="#f59e0b"
-                    fill={value <= currentSelection.stars ? '#f59e0b' : 'none'}
-                  />
-                </Pressable>
-              ))}
+        {!!answer.quality && (
+          <Enter style={styles.stars}>
+            <Text style={[Type.small, { color: Color.text2 }]}>And overall?</Text>
+            <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 6 }}>
+              {[1, 2, 3, 4, 5].map((value) => {
+                const on = value <= (answer.stars ?? 5);
+                return (
+                  <Pressable
+                    key={value}
+                    onPress={() => setSaid({ ...said, [person.uid]: { ...answer, stars: value } })}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: value === (answer.stars ?? 5) }}
+                    accessibilityLabel={`${value} out of 5`}
+                    hitSlop={5}
+                    style={{ padding: 3 }}
+                  >
+                    <Icon name="star" size={30} color={on ? Color.gold : Color.lineStrong} filled={on} />
+                  </Pressable>
+                );
+              })}
             </View>
-          </View>
+          </Enter>
         )}
+      </Enter>
+    </Screen>
+  );
+}
 
-        <Pressable
-          onPress={onNext}
-          disabled={!currentSelection || submitting}
-          style={[styles.primaryBtn, (!currentSelection || submitting) && styles.btnDisabled]}
-        >
-          {submitting ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.primaryBtnText}>
-              {isLast ? 'Submit ratings' : 'Next person'}
-            </Text>
-          )}
-        </Pressable>
+/** What this one activity completed. */
+const stampsFrom = async (uid: string, eventId: string): Promise<Stamp[]> => {
+  const [attended, hosted, reputation] = await Promise.all([
+    dataService.getAttendedEvents(uid) as Promise<Event[]>,
+    dataService.getEvents({ organizerId: uid }) as Promise<Event[]>,
+    dataService.getReputation(uid),
+  ]);
+  const over = hosted.filter((event) => hasEventEnded(event));
+  const without = (events: Event[]) => events.filter((event) => String(event.id) !== eventId);
+  const ratingCount = reputation.ratingCount;
+  return newlyEarned(
+    { attended: without(attended), hosted: without(over), ratingCount },
+    { attended, hosted: over, ratingCount }
+  );
+};
 
-        <Pressable onPress={onSkip} disabled={submitting} style={styles.skipBtn}>
-          <Text style={styles.skipText}>{isLast ? 'Finish without rating' : 'Skip this person'}</Text>
-        </Pressable>
-      </ScrollView>
-    </View>
+/** Thank you, anything earned, and the next thing worth going to. */
+function Afterwards({ stamps, justDone }: { stamps: Stamp[]; justDone: string }) {
+  const { profile } = useAuth();
+  const { events } = useEventFeed();
+  const { standing } = usePlaces();
+  const taste = useTaste();
+
+  const open = events.filter((event) => String(event.id) !== justDone && ['open', 'ask'].includes(standing(event)));
+  const [pick] = rankEvents(open, {
+    interests: expandInterests(profile?.interests || []),
+    personality: profile?.personality,
+    coords: null,
+    now: new Date(),
+    affinityTags: taste.affinityTags,
+    pastTypes: taste.pastTypes,
+  });
+
+  return (
+    <Screen
+      footer={<Button title="Back to activities" variant={pick ? 'secondary' : 'primary'} onPress={() => router.replace('/home')} />}
+    >
+      <Enter style={styles.thanks}>
+        <Mark size={88} breathing />
+        <Text accessibilityRole="header" style={[Type.hero, { color: Color.text, textAlign: 'center' }]}>
+          Passed on
+        </Text>
+        <Text style={[Type.body, { color: Color.text2, textAlign: 'center' }]}>They’ll see it on their profile.</Text>
+      </Enter>
+      {stamps.length > 0 && (
+        <Enter index={2} style={{ gap: 12 }}>
+          <Text accessibilityRole="header" style={[Type.heading, { color: Color.text }]}>
+            {stamps.length === 1 ? 'A new stamp' : `${stamps.length} new stamps`}
+          </Text>
+          <StampRow stamps={stamps} />
+        </Enter>
+      )}
+      {!!pick && (
+        <Enter index={4} style={{ gap: 12 }}>
+          <Text accessibilityRole="header" style={[Type.heading, { color: Color.text }]}>
+            Next for you
+          </Text>
+          {!!pick.reasons[0] && <Text style={[Type.body, { color: Color.text2, marginTop: -6 }]}>{pick.reasons[0].text}</Text>}
+          <EventCard event={pick.event} />
+        </Enter>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  centered: { justifyContent: 'center', alignItems: 'center', padding: 28 },
-
-  header: {
-    flexDirection: 'row',
+  footer: { flexDirection: 'row', gap: 10 },
+  who: { alignItems: 'center', gap: 8, paddingTop: 8 },
+  qualities: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
+  quality: {
+    width: '48.4%',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingTop: 16,
-    paddingBottom: 12,
-  },
-  iconBtn: { padding: 6, borderRadius: 999 },
-  headerTitle: { fontSize: 16, fontWeight: '700', color: '#111827' },
-  headerMeta: { fontSize: 12, color: '#6b7280', marginTop: 2 },
-
-  progressTrack: { height: 3, backgroundColor: '#e5e7eb' },
-  progressFill: { height: 3, backgroundColor: '#4f46e5' },
-
-  personCard: { alignItems: 'center', marginBottom: 26 },
-  personAvatar: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: '#f3f4f6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  personName: { fontSize: 19, fontWeight: '700', color: '#111827' },
-  personRole: { fontSize: 13, color: '#6b7280', marginTop: 2 },
-
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: '#111827', marginBottom: 12 },
-
-  qualityCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderRadius: 14,
+    gap: 9,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+    borderRadius: Radius.card,
     borderWidth: 1.5,
-    borderColor: '#e5e7eb',
+    borderColor: Color.line,
+    backgroundColor: Color.raised,
   },
-  qualityCardSelected: { borderColor: '#4f46e5', backgroundColor: '#eef2ff' },
-  qualityIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qualityLabel: { fontSize: 14, fontWeight: '700', color: '#111827' },
-  qualityLabelSelected: { color: '#4338ca' },
-  qualityDesc: { fontSize: 12, color: '#6b7280', marginTop: 2 },
-
-  starRow: { flexDirection: 'row', gap: 10, justifyContent: 'center' },
-
-  primaryBtn: {
-    backgroundColor: '#111827',
-    borderRadius: 12,
-    paddingVertical: 15,
-    paddingHorizontal: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  btnDisabled: { opacity: 0.45 },
-
-  skipBtn: { alignItems: 'center', paddingVertical: 14 },
-  skipText: { color: '#6b7280', fontSize: 13, fontWeight: '600' },
-
-  emptyTitle: { fontSize: 18, fontWeight: '700', color: '#111827', textAlign: 'center' },
-  emptyBody: { fontSize: 14, color: '#6b7280', textAlign: 'center', marginTop: 8, lineHeight: 20 },
+  qualityIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  stars: { alignItems: 'center', gap: 6 },
+  thanks: { alignItems: 'center', gap: 10, paddingTop: 34, paddingBottom: 10 },
 });

@@ -1,290 +1,234 @@
-import React, { useMemo, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  Image,
-  Pressable,
-  StyleSheet,
-  PanResponder,
-  type LayoutChangeEvent,
-} from 'react-native';
-import { Plus, Minus, Crosshair } from 'lucide-react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { Color, Night, Radius, Shadow, Type } from '../constants/design';
+import type { Coords } from '../lib/geo';
+import { TILE, latToY, lonToX, xToLon, yToLat, zoomToFit } from '../lib/mercator';
+import Icon, { type IconName } from './Icon';
+import { IconButton } from './ui/Button';
+import { eased, web } from './ui/web';
 
 /**
- * A minimal slippy map built from OpenStreetMap raster tiles.
+ * A small map built from OpenStreetMap's own picture tiles.
  *
- * react-native-maps has no web implementation and the Google Maps JS API needs
- * a billed API key, so neither works for a key-less web-first build. Raster
- * tiles are just images, which means one implementation renders identically on
- * web, iOS and Android.
- *
- * Note on tile usage: OpenStreetMap's public tile servers are fine for low
- * traffic but ask that heavy users self-host or use a commercial provider.
- * Swap TILE_URL for a provider (MapTiler, Stadia, Mapbox) before any real
- * volume.
+ * react-native-maps has no web version and Google's needs a billed key. Tiles
+ * are just images, so one implementation looks the same everywhere. The public
+ * tile servers are meant for light use: before any real traffic, point TILE_URL
+ * at a provider.
  */
-
-const TILE_SIZE = 256;
 const MIN_ZOOM = 3;
 const MAX_ZOOM = 18;
+const TILE_URL = (x: number, y: number, z: number) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 
-const TILE_URL = (x: number, y: number, z: number) =>
-  `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-
-export type MapMarker = {
+export type MapMarker = Coords & {
   id: string;
-  latitude: number;
-  longitude: number;
   label: string;
+  icon: IconName;
+  hue: 'indigo' | 'coral' | 'mint';
   selected?: boolean;
-};
-
-// --- Web Mercator projection, in "world pixels" at the given zoom ------------
-
-const lonToWorldX = (lon: number, zoom: number) =>
-  ((lon + 180) / 360) * TILE_SIZE * Math.pow(2, zoom);
-
-const latToWorldY = (lat: number, zoom: number) => {
-  const clamped = Math.max(Math.min(lat, 85.05112878), -85.05112878);
-  const radians = (clamped * Math.PI) / 180;
-  return (
-    ((1 - Math.log(Math.tan(radians) + 1 / Math.cos(radians)) / Math.PI) / 2) *
-    TILE_SIZE *
-    Math.pow(2, zoom)
-  );
-};
-
-const worldXToLon = (x: number, zoom: number) =>
-  (x / (TILE_SIZE * Math.pow(2, zoom))) * 360 - 180;
-
-const worldYToLat = (y: number, zoom: number) => {
-  const n = Math.PI - (2 * Math.PI * y) / (TILE_SIZE * Math.pow(2, zoom));
-  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
 };
 
 export default function TileMap({
   markers,
-  initialCenter,
-  initialZoom = 12,
+  focus,
+  me,
   onMarkerPress,
+  onLocate,
 }: {
   markers: MapMarker[];
-  initialCenter: { latitude: number; longitude: number };
-  initialZoom?: number;
-  onMarkerPress?: (marker: MapMarker) => void;
+  /** Where to look. The map moves there whenever this changes. */
+  focus: Coords;
+  /** The person's own position, if they have shared it. */
+  me?: Coords | null;
+  onMarkerPress?: (marker: MapMarker | null) => void;
+  onLocate?: () => void;
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [zoom, setZoom] = useState(initialZoom);
-  const [center, setCenter] = useState(initialCenter);
+  const [zoom, setZoom] = useState(13);
+  const [center, setCenter] = useState(focus);
+  const { latitude, longitude } = focus;
+  useEffect(() => setCenter({ latitude, longitude }), [latitude, longitude]);
 
-  // Held in a ref so the pan gesture reads the latest values without
-  // re-creating the responder on every frame.
-  const gestureState = useRef({ center: initialCenter, zoom: initialZoom });
-  gestureState.current = { center, zoom };
+  // As close in as still shows most of what is on, once, before anyone looks.
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (fitted.current || !size.width || !markers.length) return;
+    fitted.current = true;
+    setZoom(zoomToFit({ latitude, longitude }, markers, size));
+  }, [size, markers, latitude, longitude]);
 
-  const panResponder = useMemo(
+  const view = useRef({ center, zoom });
+  view.current = { center, zoom };
+  const from = useRef(center);
+
+  const responder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          Math.abs(gesture.dx) > 2 || Math.abs(gesture.dy) > 2,
-        onPanResponderMove: (_, gesture) => {
-          const { center: startCenter, zoom: currentZoom } = gestureState.current;
-          const worldX = lonToWorldX(startCenter.longitude, currentZoom) - gesture.dx;
-          const worldY = latToWorldY(startCenter.latitude, currentZoom) - gesture.dy;
-          setCenter({
-            longitude: worldXToLon(worldX, currentZoom),
-            latitude: worldYToLat(worldY, currentZoom),
-          });
+        onMoveShouldSetPanResponder: (_event, gesture) => Math.abs(gesture.dx) + Math.abs(gesture.dy) > 4,
+        // Measured from where the drag began. Measuring from the last frame
+        // while adding the whole distance again made the map run away.
+        onPanResponderGrant: () => {
+          from.current = view.current.center;
         },
-        onPanResponderRelease: () => {
-          gestureState.current.center = gestureState.current.center;
+        onPanResponderMove: (_event, gesture) => {
+          const z = view.current.zoom;
+          setCenter({
+            longitude: xToLon(lonToX(from.current.longitude, z) - gesture.dx, z),
+            latitude: yToLat(latToY(from.current.latitude, z) - gesture.dy, z),
+          });
         },
       }),
     []
   );
 
-  // Reset the drag origin whenever a gesture finishes, so the next drag is
-  // relative to where the map actually ended up.
-  const onTouchEnd = () => {
-    gestureState.current.center = center;
-  };
+  const zoomBy = (by: number) => setZoom((z) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z + by)));
 
-  const { tiles, pins } = useMemo(() => {
-    if (!size.width || !size.height) return { tiles: [], pins: [] };
+  const surface = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    let locked = 0;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (Date.now() < locked || Math.abs(event.deltaY) < 4) return;
+      locked = Date.now() + 180;
+      zoomBy(event.deltaY < 0 ? 1 : -1);
+    };
+    const element = surface.current as unknown as HTMLElement | null;
+    element?.addEventListener('wheel', onWheel, { passive: false });
+    return () => element?.removeEventListener('wheel', onWheel);
+  }, []);
 
-    const centerWorldX = lonToWorldX(center.longitude, zoom);
-    const centerWorldY = latToWorldY(center.latitude, zoom);
-
-    // Top-left corner of the viewport, in world pixels.
-    const originX = centerWorldX - size.width / 2;
-    const originY = centerWorldY - size.height / 2;
-
-    const firstTileX = Math.floor(originX / TILE_SIZE);
-    const firstTileY = Math.floor(originY / TILE_SIZE);
-    const tilesAcross = Math.ceil(size.width / TILE_SIZE) + 1;
-    const tilesDown = Math.ceil(size.height / TILE_SIZE) + 1;
-    const maxTile = Math.pow(2, zoom);
-
-    const nextTiles: { key: string; uri: string; left: number; top: number }[] = [];
-    for (let dx = 0; dx < tilesAcross; dx += 1) {
-      for (let dy = 0; dy < tilesDown; dy += 1) {
-        const tileX = firstTileX + dx;
-        const tileY = firstTileY + dy;
-        if (tileY < 0 || tileY >= maxTile) continue;
-
-        // Wrap horizontally so panning past the date line keeps working.
-        const wrappedX = ((tileX % maxTile) + maxTile) % maxTile;
-
-        nextTiles.push({
-          key: `${zoom}/${tileX}/${tileY}`,
-          uri: TILE_URL(wrappedX, tileY, zoom),
-          left: tileX * TILE_SIZE - originX,
-          top: tileY * TILE_SIZE - originY,
-        });
+  const { tiles, place } = useMemo(() => {
+    const originX = lonToX(center.longitude, zoom) - size.width / 2;
+    const originY = latToY(center.latitude, zoom) - size.height / 2;
+    const most = 2 ** zoom;
+    const list: { key: string; uri: string; left: number; top: number }[] = [];
+    if (size.width) {
+      for (let x = Math.floor(originX / TILE); x * TILE < originX + size.width; x += 1) {
+        for (let y = Math.max(0, Math.floor(originY / TILE)); y < most && y * TILE < originY + size.height; y += 1) {
+          list.push({
+            key: `${zoom}/${x}/${y}`,
+            // Wraps, so going past the date line keeps working.
+            uri: TILE_URL(((x % most) + most) % most, y, zoom),
+            left: Math.round(x * TILE - originX),
+            top: Math.round(y * TILE - originY),
+          });
+        }
       }
     }
+    return {
+      tiles: list,
+      place: (point: Coords) => ({
+        left: lonToX(point.longitude, zoom) - originX,
+        top: latToY(point.latitude, zoom) - originY,
+      }),
+    };
+  }, [center, zoom, size]);
 
-    const nextPins = markers
-      .map((marker) => ({
-        marker,
-        left: lonToWorldX(marker.longitude, zoom) - originX,
-        top: latToWorldY(marker.latitude, zoom) - originY,
-      }))
-      // Only render pins that are actually on screen (with a margin for the label).
-      .filter(
-        (pin) =>
-          pin.left > -140 &&
-          pin.left < size.width + 140 &&
-          pin.top > -60 &&
-          pin.top < size.height + 60
-      );
-
-    return { tiles: nextTiles, pins: nextPins };
-  }, [center, zoom, size, markers]);
-
-  const recenter = () => {
-    setCenter(initialCenter);
-    setZoom(initialZoom);
-    gestureState.current = { center: initialCenter, zoom: initialZoom };
-  };
-
-  const onLayout = (nativeEvent: LayoutChangeEvent) => {
-    const { width, height } = nativeEvent.nativeEvent.layout;
-    setSize({ width, height });
-  };
+  const onScreen = ({ left, top }: { left: number; top: number }) =>
+    left > -90 && left < size.width + 90 && top > -30 && top < size.height + 70;
 
   return (
-    <View style={styles.container} onLayout={onLayout}>
-      <View
-        style={StyleSheet.absoluteFill}
-        {...panResponder.panHandlers}
-        onTouchEnd={onTouchEnd}
-      >
-        {tiles.map((tile) => (
-          <Image
-            key={tile.key}
-            source={{ uri: tile.uri }}
-            style={[styles.tile, { left: tile.left, top: tile.top }]}
-          />
-        ))}
+    <View
+      ref={surface}
+      style={styles.map}
+      onLayout={({ nativeEvent }) => setSize({ width: nativeEvent.layout.width, height: nativeEvent.layout.height })}
+    >
+      <View style={[StyleSheet.absoluteFill, web({ cursor: 'grab', touchAction: 'none' })]} {...responder.panHandlers}>
+        <View style={[StyleSheet.absoluteFill, { pointerEvents: 'none' }, web({ filter: 'var(--ts-map)' })]}>
+          {tiles.map((tile) => (
+            <Image key={tile.key} source={{ uri: tile.uri }} style={[styles.tile, { left: tile.left, top: tile.top }]} />
+          ))}
+        </View>
+      </View>
 
-        {pins.map(({ marker, left, top }) => (
+      {!!me && onScreen(place(me)) && (
+        <View accessibilityLabel="You are here" style={[styles.me, { left: place(me).left - 11, top: place(me).top - 11 }]} />
+      )}
+
+      {markers
+        .map((marker) => ({ marker, at: place(marker) }))
+        .filter(({ at }) => onScreen(at))
+        // Southern pins in front of northern ones, and the chosen one on top.
+        .sort((a, b) => Number(!!a.marker.selected) - Number(!!b.marker.selected) || a.at.top - b.at.top)
+        .map(({ marker, at }) => (
           <Pressable
             key={marker.id}
             onPress={() => onMarkerPress?.(marker)}
-            style={[styles.pinWrap, { left: left - 70, top: top - 44 }]}
+            accessibilityRole="button"
+            accessibilityLabel={marker.label}
+            accessibilityState={{ selected: !!marker.selected }}
+            style={[styles.pin, { left: at.left - 80, top: at.top - 52 }]}
           >
-            <View style={[styles.pinBubble, marker.selected && styles.pinBubbleSelected]}>
-              <Text
-                style={[styles.pinText, marker.selected && styles.pinTextSelected]}
-                numberOfLines={1}
-              >
-                {marker.label}
-              </Text>
+            <View style={[styles.bubble, eased, marker.selected && { backgroundColor: Color.indigo, borderColor: Color.indigo }]}>
+              <Icon
+                name={marker.icon}
+                size={17}
+                color={marker.selected ? Color.onIndigo : Color[`${marker.hue}Ink`]}
+              />
+              {(marker.selected || zoom >= 14) && (
+                <Text
+                  style={[Type.caption, { fontWeight: '600', maxWidth: 116, color: marker.selected ? Color.onIndigo : Color.text }]}
+                  numberOfLines={1}
+                >
+                  {marker.label}
+                </Text>
+              )}
             </View>
-            <View style={[styles.pinPoint, marker.selected && styles.pinPointSelected]} />
+            <View style={[styles.stem, marker.selected && { backgroundColor: Color.indigo }]} />
           </Pressable>
         ))}
-      </View>
 
       <View style={styles.controls}>
-        <Pressable
-          onPress={() => setZoom((z) => Math.min(z + 1, MAX_ZOOM))}
-          style={styles.controlBtn}
-        >
-          <Plus size={18} color="#111827" />
-        </Pressable>
-        <Pressable
-          onPress={() => setZoom((z) => Math.max(z - 1, MIN_ZOOM))}
-          style={styles.controlBtn}
-        >
-          <Minus size={18} color="#111827" />
-        </Pressable>
-        <Pressable onPress={recenter} style={styles.controlBtn}>
-          <Crosshair size={18} color="#111827" />
-        </Pressable>
+        {!!onLocate && <IconButton name="near" label="Show where I am" onPress={onLocate} tone={me ? 'indigo' : 'surface'} />}
+        <IconButton name="plus" label="Zoom in" onPress={() => zoomBy(1)} />
+        <IconButton name="minus" label="Zoom out" onPress={() => zoomBy(-1)} />
       </View>
-
-      <Text style={styles.attribution}>© OpenStreetMap contributors</Text>
+      <Text style={[Type.caption, styles.credit]}>© OpenStreetMap contributors</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, overflow: 'hidden', backgroundColor: '#e8e6e1' },
-  tile: { position: 'absolute', width: TILE_SIZE, height: TILE_SIZE },
-
-  pinWrap: { position: 'absolute', width: 140, alignItems: 'center' },
-  pinBubble: {
-    maxWidth: 140,
-    backgroundColor: '#ffffff',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-  pinBubbleSelected: { backgroundColor: '#111827', borderColor: '#111827' },
-  pinText: { fontSize: 12, fontWeight: '700', color: '#111827' },
-  pinTextSelected: { color: '#fff' },
-  pinPoint: {
-    width: 10,
-    height: 10,
-    backgroundColor: '#ffffff',
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: '#d1d5db',
-    transform: [{ rotate: '45deg' }],
-    marginTop: -5,
-  },
-  pinPointSelected: { backgroundColor: '#111827', borderColor: '#111827' },
-
-  controls: { position: 'absolute', right: 12, bottom: 110, gap: 8 },
-  controlBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-  },
-
-  attribution: {
+  map: { flex: 1, overflow: 'hidden', backgroundColor: Color.raised2 },
+  tile: { position: 'absolute', width: TILE, height: TILE },
+  me: {
     position: 'absolute',
-    left: 6,
-    bottom: 4,
-    fontSize: 9,
-    color: '#4b5563',
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    paddingHorizontal: 4,
-    borderRadius: 3,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 5,
+    borderColor: Night.text,
+    backgroundColor: Color.mint,
+    ...Shadow.float,
+  },
+  pin: { position: 'absolute', width: 160, alignItems: 'center' },
+  bubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minWidth: 42,
+    height: 42,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: Color.lineStrong,
+    backgroundColor: Color.raised,
+    ...Shadow.float,
+  },
+  stem: { width: 3, height: 10, borderBottomLeftRadius: 3, borderBottomRightRadius: 3, backgroundColor: Color.text2 },
+  controls: { position: 'absolute', right: 14, bottom: 124, gap: 10 },
+  credit: {
+    position: 'absolute',
+    left: 8,
+    bottom: 6,
+    fontSize: 10,
+    paddingHorizontal: 6,
+    borderRadius: 5,
+    overflow: 'hidden',
+    color: Color.text2,
+    backgroundColor: Color.navFill,
   },
 });

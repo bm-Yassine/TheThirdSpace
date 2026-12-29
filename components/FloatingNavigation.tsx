@@ -1,274 +1,131 @@
-import React, { useEffect, useRef } from 'react';
-import {
-  View,
-  TouchableOpacity,
-  StyleSheet,
-  Animated,
-  Easing,
-} from 'react-native';
+import React from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { useAuth } from '../lib/auth';
-import { Svg, Path, Circle, Rect, Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Color, Glass, Night, Shadow, backdropBlur } from '../constants/design';
 import { showAlert } from '../lib/alert';
+import { useAuth } from '../lib/auth';
+import { useUnreadChats } from '../lib/useUnreadChats';
+import Icon, { type IconName } from './Icon';
+import { CountDot } from './ui/Button';
+import Loop from './ui/Loop';
+import { eased, web, type PressState } from './ui/web';
 
-type NavButton = 'home' | 'create' | 'favorites' | 'chats' | 'profile';
+export type NavButton = 'home' | 'create' | 'favorites' | 'chats' | 'profile';
 
-interface FloatingNavigationProps {
+const BUTTONS: { id: NavButton; icon: IconName; label: string; route: string; size: number }[] = [
+  { id: 'create', icon: 'plus', label: 'Create an activity', route: '/create', size: 50 },
+  { id: 'favorites', icon: 'heart', label: 'Saved activities', route: '/favorites', size: 50 },
+  { id: 'home', icon: 'feed', label: 'Activities', route: '/home', size: 68 },
+  { id: 'chats', icon: 'chat', label: 'Chats', route: '/chats', size: 50 },
+  { id: 'profile', icon: 'me', label: 'Your profile', route: '/profile', size: 50 },
+];
+
+/**
+ * The app's navigation: five shapes floating over whatever is on screen.
+ *
+ * `overPhoto` is for the feed, cards and map, which are dark in both modes.
+ */
+export default function FloatingNavigation({
+  activeScreen,
+  overPhoto = false,
+}: {
   activeScreen: NavButton;
-  tone?: 'light' | 'dark';
-}
-
-export default function FloatingNavigation({ activeScreen, tone = 'dark' }: FloatingNavigationProps) {
+  overPhoto?: boolean;
+}) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const isLoggedIn = !!user;
-  const floatAnimation = useRef(new Animated.Value(0)).current;
+  const unread = useUnreadChats();
 
-  // Floating animation - slow up and down movement
-  useEffect(() => {
-    const animate = () => {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(floatAnimation, {
-            toValue: 1,
-            duration: 2000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(floatAnimation, {
-            toValue: 0,
-            duration: 2000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ])
-      ).start();
-    };
-
-    animate();
-  }, [floatAnimation]);
-
-  const translateY = floatAnimation.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -10],
-  });
-
-  const navigate = (screen: NavButton) => {
-    // Allow home screen access without login
-    if (screen === 'home') {
-      router.push('/home' as any);
+  const go = (button: (typeof BUTTONS)[number]) => {
+    if (button.id === activeScreen) return;
+    if (button.id !== 'home' && !user) {
+      showAlert('Sign in to continue', 'You can look around without an account. This part needs one.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Sign in', onPress: () => router.push('/login') },
+      ]);
       return;
     }
-
-    // Check if user is logged in for other tabs
-    if (!isLoggedIn) {
-      showAlert(
-        'Login Required',
-        'Please sign in to access this feature.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Sign In', onPress: () => router.push('/login' as any) }
-        ]
-      );
-      return;
-    }
-
-    // Navigate to the requested screen
-    switch (screen) {
-      case 'create':
-        router.push('/create' as any);
-        break;
-      case 'favorites':
-        router.push('/favorites' as any);
-        break;
-      case 'chats':
-        router.push('/chats' as any);
-        break;
-      case 'profile':
-        router.push('/profile' as any);
-        break;
-    }
-  };
-
-  const buttons: { id: NavButton; size: number }[] = [
-    { id: 'create', size: 50 },
-    { id: 'favorites', size: 50 },
-    { id: 'home', size: 70 }, // Bigger center button
-    { id: 'chats', size: 50 },
-    { id: 'profile', size: 50 },
-  ];
-
-  const iconColor = tone === 'light' ? '#ffffff' : '#111827';
-  const buttonColor = tone === 'light' ? 'rgba(255, 255, 255, 0.16)' : 'rgba(17, 24, 39, 0.08)';
-  const buttonBorderColor = tone === 'light' ? 'rgba(255, 255, 255, 0.28)' : 'rgba(17, 24, 39, 0.24)';
-  const activeButtonColor = tone === 'light' ? 'rgba(255, 255, 255, 0.3)' : 'rgba(17, 24, 39, 0.18)';
-  const activeBorderColor = tone === 'light' ? 'rgba(255, 255, 255, 0.45)' : 'rgba(17, 24, 39, 0.4)';
-
-  const renderIcon = (buttonId: NavButton, size: number, isActive: boolean) => {
-    const iconSize = size * 0.45;
-
-    switch (buttonId) {
-      case 'home':
-        // Square icon
-        return (
-          <Svg width={iconSize} height={iconSize} viewBox="0 0 24 24">
-            <Rect 
-              x="4" 
-              y="4" 
-              width="16" 
-              height="16" 
-              rx="2" 
-              fill="none" 
-              stroke={iconColor} 
-              strokeWidth="2.5" 
-            />
-          </Svg>
-        );
-      
-      case 'create':
-        // Plus symbol
-        return (
-          <Svg width={iconSize} height={iconSize} viewBox="0 0 24 24">
-            <Line 
-              x1="12" 
-              y1="5" 
-              x2="12" 
-              y2="19" 
-              stroke={iconColor} 
-              strokeWidth="2.5" 
-              strokeLinecap="round" 
-            />
-            <Line 
-              x1="5" 
-              y1="12" 
-              x2="19" 
-              y2="12" 
-              stroke={iconColor} 
-              strokeWidth="2.5" 
-              strokeLinecap="round" 
-            />
-          </Svg>
-        );
-      
-      case 'favorites':
-        // Heart symbol
-        return (
-          <Svg width={iconSize} height={iconSize} viewBox="0 0 24 24">
-            <Path
-              d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-              fill="none"
-              stroke={iconColor}
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </Svg>
-        );
-      
-      case 'chats':
-        // Chat bubble
-        return (
-          <Svg width={iconSize} height={iconSize} viewBox="0 0 24 24">
-            <Path
-              d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-              fill="none"
-              stroke={iconColor}
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </Svg>
-        );
-      
-      case 'profile':
-        // Circle
-        return (
-          <Svg width={iconSize} height={iconSize} viewBox="0 0 24 24">
-            <Circle 
-              cx="12" 
-              cy="12" 
-              r="8" 
-              fill="none" 
-              stroke={iconColor} 
-              strokeWidth="2.5" 
-            />
-          </Svg>
-        );
-      
-      default:
-        return null;
-    }
+    router.push(button.route as any);
   };
 
   return (
-    <Animated.View 
-      style={[
-        styles.container,
-        {
-          bottom: Math.max(insets.bottom - 4, 8),
-          transform: [{ translateY }],
-        },
-      ]}
+    <>
+    {/* On a page, what scrolls underneath fades out instead of colliding. */}
+    {!overPhoto && <View style={styles.fade} />}
+    <Loop
+      kind="float"
+      accessibilityRole="tablist"
+      style={[styles.bar, { bottom: Math.max(insets.bottom - 4, 12), pointerEvents: 'box-none' }]}
     >
-      {buttons.map((button) => (
-        <TouchableOpacity
-          key={button.id}
-          style={[
-            styles.button,
-            {
-              width: button.size,
-              height: button.size,
-              borderRadius: button.size / 2,
-              backgroundColor: buttonColor,
-              borderColor: buttonBorderColor,
-            },
-            activeScreen === button.id && {
-              backgroundColor: activeButtonColor,
-              borderColor: activeBorderColor,
-              shadowColor: tone === 'light' ? '#ffffff' : '#111827',
-              shadowOpacity: 0.35,
-            },
-          ]}
-          onPress={() => navigate(button.id)}
-          activeOpacity={0.8}
-        >
-          <View style={styles.iconContainer}>
-            {renderIcon(button.id, button.size, activeScreen === button.id)}
-          </View>
-        </TouchableOpacity>
-      ))}
-    </Animated.View>
+      {BUTTONS.map((button) => {
+        const active = button.id === activeScreen;
+        const ink = active
+          ? overPhoto
+            ? Night.onAccent
+            : Color.onIndigo
+          : overPhoto
+            ? Night.text
+            : Color.text;
+        return (
+          <Pressable
+            key={button.id}
+            onPress={() => go(button)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={
+              button.id === 'chats' && unread ? `${button.label}, ${unread} unread` : button.label
+            }
+            style={(state) => [
+              styles.button,
+              eased,
+              { width: button.size, height: button.size, borderRadius: button.size / 2 },
+              overPhoto ? Glass.control : styles.onPage,
+              active && {
+                backgroundColor: overPhoto ? Night.text : Color.indigo,
+                borderColor: 'transparent',
+              },
+              (state as PressState).hovered && web({ transform: 'scale(1.06)' }),
+              state.pressed && { transform: [{ scale: 0.93 }] },
+            ]}
+          >
+            <Icon name={button.icon} size={button.size * 0.43} color={ink} />
+            {button.id === 'chats' && unread > 0 && <CountDot count={unread} />}
+          </Pressable>
+        );
+      })}
+    </Loop>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  fade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 130,
+    zIndex: 999,
+    pointerEvents: 'none',
+    ...web({ backgroundImage: `linear-gradient(to top, ${Color.ground} 22%, transparent)` }),
+  },
+  bar: {
     position: 'absolute',
     left: 0,
     right: 0,
     flexDirection: 'row',
     justifyContent: 'center',
-    alignItems: 'flex-end',
-    gap: 15,
-    paddingHorizontal: 20,
+    alignItems: 'center',
+    gap: 13,
     zIndex: 1000,
   },
-  button: {
-    backdropFilter: 'blur(10px)',
+  button: { alignItems: 'center', justifyContent: 'center', ...Shadow.float },
+  onPage: {
+    backgroundColor: Color.navFill,
     borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  iconContainer: {
-    width: '100%',
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
+    borderColor: Color.navLine,
+    ...backdropBlur(14),
   },
 });

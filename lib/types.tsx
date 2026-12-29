@@ -12,6 +12,9 @@ export type EventMusic = {
   startAtSeconds?: number;
   /** Storage download URL for the uploaded track. Absent means metadata only. */
   uri?: string;
+  /** Length of the song, and its loudness over time, for choosing the moment. */
+  durationSeconds?: number;
+  shape?: string;
   /** Original filename, shown while picking. */
   fileName?: string;
   /**
@@ -83,10 +86,13 @@ export type Event = {
   music?: EventMusic;
   media?: EventMedia[];
   requiresApproval?: boolean;
+  /** Whether it happens outside, which decides how much the weather matters. */
+  outdoors?: boolean;
   attendeesList?: Attendee[];
   waitlistCount?: number;
   pendingCount?: number;
-  status?: 'active' | 'cancelled';
+  /** `removed` is a moderator's doing, and only a moderator can undo it. */
+  status?: 'active' | 'cancelled' | 'removed';
   isFavorite?: boolean;
   isCommitted?: boolean;
   commitmentStatus?: 'pending' | 'approved' | null;
@@ -112,7 +118,6 @@ export type Rating = {
   rateeRole: 'organizer' | 'attendee';
   qualityId: string;
   qualityLabel: string;
-  qualityEmoji: string;
   /** 1-5 stars, optional alongside the qualitative badge. */
   stars?: number;
   comment?: string;

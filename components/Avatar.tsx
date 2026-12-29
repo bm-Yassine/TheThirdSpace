@@ -100,7 +100,7 @@ export default function Avatar({
               cy={circle.cy}
               r={MARK_RADIUS}
               fill="none"
-              stroke="#fff"
+              stroke={palette.ink}
               strokeWidth="4.5"
             />
           ))}

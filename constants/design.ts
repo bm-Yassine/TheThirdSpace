@@ -1,59 +1,86 @@
+import { DynamicColorIOS, Platform, type TextStyle, type ViewStyle } from 'react-native';
+import { COLOR_NAMES, PALETTES, cssVarName, type ColorName } from './palette';
+
 /**
- * Design tokens.
+ * Design tokens. The two palettes themselves live in ./palette.
  *
- * The single reference for the values the interface is built from. Colours
- * previously drifted — the same grey appeared as #e5e5e5, #f0f0f0 and #e5e7eb
- * across different screens, and identical colours were written in two
- * different cases — which is invisible in any one file and obvious across the
- * app.
- *
- * These mirror `design/design-system/tokens.json`, which is the version
- * published with the case study.
+ * Nothing in app/ or components/ names a colour or a typeface that is not
+ * defined here.
  */
 
-export const Palette = {
-  /** Primary text, primary buttons, the Discover ground. */
-  ink: '#111827',
-  /** Body copy. */
-  body: '#374151',
-  /** Secondary text and icons. */
-  muted: '#6b7280',
-  mutedStrong: '#4b5563',
-  /** Placeholders and disabled states. */
-  subtle: '#9ca3af',
+/**
+ * Every colour resolves to Dusk or Daylight by the device's own setting:
+ * a CSS variable on the web, a dynamic colour on iOS. Both are resolved below
+ * React, so styles stay static and a change of setting repaints the app
+ * without re-rendering it. Android has no equivalent usable in a stylesheet and
+ * gets Dusk until there is a native build to settle it for.
+ */
+const resolve = (name: ColorName): string =>
+  Platform.select<any>({
+    web: `var(${cssVarName(name)})`,
+    ios: Platform.OS === 'ios'
+      ? DynamicColorIOS({ light: PALETTES.daylight[name], dark: PALETTES.dusk[name] })
+      : undefined,
+    default: PALETTES.dusk[name],
+  });
 
-  /** Borders and dividers. */
-  hairline: '#e5e7eb',
-  border: '#d1d5db',
+export const Color = Object.fromEntries(
+  COLOR_NAMES.map((name) => [name, resolve(name)])
+) as Record<ColorName, string>;
 
-  /** Chips, ghost buttons. */
-  surface: '#f3f4f6',
-  /** Cards resting on white. */
-  raised: '#f9fafb',
-  white: '#ffffff',
-
-  /** Brand. */
-  accent: '#6366f1',
-  accentDeep: '#4f46e5',
-  accentDark: '#4338ca',
+/**
+ * Colours for anything drawn over a photograph or a video.
+ *
+ * The feed, the cards and the map's previews are dark in both modes: the
+ * picture decides the light there, not the phone. These never change.
+ */
+export const Night = {
+  ground: PALETTES.dusk.ground,
+  text: '#FFFFFF',
+  text2: 'rgba(255,255,255,0.84)',
+  text3: 'rgba(255,255,255,0.66)',
+  glass: 'rgba(11,15,26,0.48)',
+  glassStrong: 'rgba(11,15,26,0.66)',
+  glassLight: 'rgba(255,255,255,0.15)',
+  line: 'rgba(255,255,255,0.18)',
+  lineStrong: 'rgba(255,255,255,0.32)',
+  indigo: PALETTES.dusk.indigo,
+  coral: PALETTES.dusk.coral,
+  mint: PALETTES.dusk.mint,
+  gold: PALETTES.dusk.gold,
+  danger: PALETTES.dusk.danger,
+  coralGlass: 'rgba(120,48,32,0.58)',
+  mintGlass: 'rgba(13,84,72,0.58)',
+  indigoGlass: 'rgba(52,54,140,0.60)',
+  onAccent: PALETTES.dusk.ground,
 } as const;
 
-/** Status colours. Each pair means the same thing on every screen. */
+export type Hue = 'indigo' | 'coral' | 'mint' | 'gold' | 'danger';
+
+/** A hue as a status: tinted fill, matching border, readable ink. */
+export const wash = (hue: Hue) => ({
+  fill: Color[`${hue}Wash`],
+  border: Color[`${hue}Line`],
+  ink: Color[`${hue}Ink`],
+});
+
+/** Status colours. Each means the same thing on every screen. */
 export const Status = {
-  confirmed: { fill: '#dcfce7', border: '#bbf7d0', ink: '#15803d' },
-  pending: { fill: '#eff6ff', border: '#bfdbfe', ink: '#2563eb' },
-  attention: { fill: '#ffedd5', border: '#fed7aa', ink: '#b45309' },
-  warning: { fill: '#fffbeb', border: '#fde68a', ink: '#92400e' },
-  declined: { fill: '#fef2f2', border: '#fecaca', ink: '#dc2626' },
-  organizer: { fill: '#eef2ff', border: '#c7d2fe', ink: '#4338ca' },
+  confirmed: wash('mint'),
+  pending: wash('indigo'),
+  attention: wash('coral'),
+  warning: wash('gold'),
+  declined: wash('danger'),
+  organizer: wash('indigo'),
 } as const;
 
 export const Radius = {
   pill: 999,
-  feature: 14,
-  control: 12,
-  tile: 10,
-  input: 8,
+  sheet: 26,
+  card: 20,
+  control: 16,
+  tile: 12,
+  input: 14,
 } as const;
 
 export const Space = {
@@ -62,28 +89,128 @@ export const Space = {
   md: 12,
   lg: 16,
   xl: 24,
+  xxl: 32,
   /** Standard screen gutter. */
-  gutter: 16,
+  gutter: 18,
+} as const;
+
+/** Minimum comfortable touch target. */
+export const TouchTarget = { min: 40, comfortable: 48 } as const;
+
+/**
+ * How wide a page may get. Past this it centres rather than stretching, so on
+ * a laptop the site reads as a page instead of a phone screen pulled across a
+ * monitor.
+ */
+export const Layout = {
+  page: 640,
+  /** From here up there is room for something beside the main column. */
+  wide: 900,
+} as const;
+
+/** Room for the floating navigation at the end of a scrolling page. */
+export const NAV_CLEARANCE = 128;
+
+/**
+ * Space Grotesk for titles and numbers, Inter for everything read. On the web
+ * both are variable fonts served from this site (see lib/fonts). Native builds
+ * use the system face for now; bundling the files belongs with those builds.
+ */
+export const Font = {
+  display: Platform.select({
+    web: '"Space Grotesk", Inter, system-ui, sans-serif',
+    default: undefined,
+  }),
+  text: Platform.select({
+    web: 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif',
+    default: undefined,
+  }),
+} as const;
+
+const display = (fontSize: number, lineHeight: number, letterSpacing = 0): TextStyle => ({
+  fontFamily: Font.display,
+  fontWeight: '700',
+  fontSize,
+  lineHeight,
+  letterSpacing,
+});
+
+const text = (
+  fontSize: number,
+  lineHeight: number,
+  fontWeight: TextStyle['fontWeight'] = '400'
+): TextStyle => ({ fontFamily: Font.text, fontWeight, fontSize, lineHeight });
+
+export const Type = {
+  /** One per screen at most: the sign-in headline, an empty feed. */
+  hero: display(32, 36, -0.8),
+  /** Screen titles. */
+  title: display(27, 32, -0.6),
+  /** An activity's name, a sheet's title. */
+  heading: display(21, 26, -0.3),
+  /** Card titles, section leads. */
+  subhead: display(17, 22, -0.2),
+  /** Stats and counts. */
+  number: display(20, 24, -0.3),
+
+  body: text(15, 22),
+  bodyStrong: text(15, 22, '600'),
+  small: text(13.5, 19),
+  smallStrong: text(13.5, 19, '600'),
+  caption: text(12, 16, '500'),
+  /** Section labels and kickers. */
+  label: text(12.5, 16, '600'),
+  button: text(15, 20, '600'),
 } as const;
 
 /**
- * Screen header. Values drifted between 14, 16 and 18 across screens, which
- * made headers sit at slightly different heights as you navigated.
+ * Motion. Short and physical: things settle rather than slide for the sake of
+ * it. Anything built on these asks for reduced motion first; see lib/motion.
  */
-export const Header = {
-  paddingHorizontal: 16,
-  paddingTop: 16,
-  paddingBottom: 12,
+export const Motion = {
+  fast: 120,
+  base: 220,
+  slow: 380,
+  /** Milliseconds each activity holds the screen in the feed. */
+  feedHold: 6000,
 } as const;
 
-export const TypeScale = {
-  screenTitle: { fontSize: 26, fontWeight: '700' },
-  eventTitle: { fontSize: 22, fontWeight: '700' },
-  sectionHeading: { fontSize: 15, fontWeight: '700' },
-  body: { fontSize: 14, fontWeight: '400' },
-  meta: { fontSize: 12, fontWeight: '400' },
-  micro: { fontSize: 11, fontWeight: '600' },
-} as const;
+const blur = (radius: number): ViewStyle =>
+  Platform.OS === 'web' ? ({ backdropFilter: `blur(${radius}px)` } as unknown as ViewStyle) : {};
 
-/** Minimum comfortable touch target, per the design system. */
-export const TouchTarget = { min: 36, comfortable: 44 } as const;
+export const Shadow: Record<'float' | 'card', ViewStyle> = {
+  /** Lift for things floating over a page or a photograph. */
+  float: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  card: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 1,
+  },
+};
+
+/** Translucent surfaces for controls and panels over photography. */
+export const Glass: Record<'panel' | 'control' | 'accent', ViewStyle> = {
+  panel: {
+    backgroundColor: Night.glass,
+    borderWidth: 1,
+    borderColor: Night.line,
+    ...blur(18),
+  },
+  control: {
+    backgroundColor: Night.glassLight,
+    borderWidth: 1,
+    borderColor: Night.lineStrong,
+    ...blur(12),
+  },
+  accent: { backgroundColor: Night.indigo },
+};
+
+export const backdropBlur = blur;

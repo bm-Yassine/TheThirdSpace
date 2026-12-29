@@ -1,4 +1,4 @@
-import { mockEvents } from './events';
+import { demoEvents } from './demoEvents';
 import type { Attendee, Event, Rating, ReputationSummary } from './types';
 import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } from '../Backend/firebase';
 
@@ -21,22 +21,22 @@ const days = (n: number) => n * 24 * minutes(60);
 
 export const demoProfile: UserProfile = {
   uid: DEMO_UID,
-  email: 'alex@example.com',
   displayName: 'Alex Rivera',
   photoURL: null,
   bio: 'Runs a supper club on weekends. Always up for live music, bouldering, or anything that ends with food.',
-  interests: ['Live Music', 'Food & Drink', 'Bouldering', 'Photography', 'Cycling'],
+  interests: ['Music', 'Food & Drink', 'Sports', 'Arts & Culture'],
+  personality: { crowd: -1, energy: 1 },
   createdAt: new Date(Date.now() - days(240)),
   updatedAt: new Date(),
   stats: { eventsJoined: 12, eventsCreated: 4, rating: 4.7 },
 };
 
 const otherPeople = [
-  { uid: 'demo-priya', name: 'Priya Raman', avatar: '👩🏽‍🎨' },
-  { uid: 'demo-tom', name: 'Tom Okafor', avatar: '🧑🏿‍🍳' },
-  { uid: 'demo-lena', name: 'Lena Bauer', avatar: '👩🏼‍🦰' },
-  { uid: 'demo-yuki', name: 'Yuki Tanaka', avatar: '🧑🏻‍🎤' },
-  { uid: 'demo-sam', name: 'Sam Whitfield', avatar: '🧔🏻' },
+  { uid: 'demo-priya', name: 'Priya Raman' },
+  { uid: 'demo-tom', name: 'Tom Okafor' },
+  { uid: 'demo-lena', name: 'Lena Bauer' },
+  { uid: 'demo-yuki', name: 'Yuki Tanaka' },
+  { uid: 'demo-sam', name: 'Sam Whitfield' },
 ];
 
 const at = (offsetDays: number, hour: number, minute = 0) => {
@@ -49,19 +49,19 @@ const at = (offsetDays: number, hour: number, minute = 0) => {
 const hostedEvents: any[] = [
   {
     id: 'demo-hosted-1',
-    title: 'Rooftop Supper Club',
+    title: 'Rooftop supper club',
     description:
       'Six courses, one long table, strangers who leave as friends. Bring an appetite and a bottle.',
     type: 'Food & Drink',
     imageUrl:
-      'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=800&h=1200&fit=crop',
-    organizer: { uid: DEMO_UID, name: demoProfile.displayName, avatar: '🧑‍🍳', photoURL: null },
+      'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=1000&h=1500&fit=crop&auto=format&q=80',
+    organizer: { uid: DEMO_UID, name: demoProfile.displayName, photoURL: null },
     createdBy: DEMO_UID,
     startsAt: at(5, 19, 30),
     durationMinutes: 210,
-    location: 'Wythe Rooftop, Williamsburg',
-    latitude: 40.7218,
-    longitude: -73.9576,
+    location: 'Quai de Valmy, Canal Saint-Martin',
+    latitude: 48.8721,
+    longitude: 2.3654,
     attendees: 0,
     pendingCount: 0,
     waitlistCount: 0,
@@ -72,27 +72,29 @@ const hostedEvents: any[] = [
     music: {
       title: 'Bolly Baby',
       artist: 'Chenard Walcker',
-      uri: 'https://archive.org/download/chenard_walcker-sweet_kali_breathe/03-chenard_walcker-bolly_baby.mp3',
-      attribution: 'Bolly Baby by Chenard Walcker (CC BY), via the Internet Archive',
+      uri: 'https://thethirdspaceapp.com/music/ia-chenard-walcker-sweet-kali-breathe-19bc0b.m4a',
+      startAtSeconds: 24,
+      attribution: 'Bolly Baby by Chenard Walcker (CC BY), excerpt, via the Internet Archive',
     },
     cost: 32,
     requiresApproval: true,
+    outdoors: true,
     status: 'active',
   },
   {
     id: 'demo-hosted-2',
-    title: 'Sunrise Bouldering',
+    title: 'Sunrise bouldering',
     description: 'Early session before the gym fills up. All grades, no ego.',
     type: 'Sports',
     imageUrl:
       'https://images.unsplash.com/photo-1522163182402-834f871fd851?w=800&h=1200&fit=crop',
-    organizer: { uid: DEMO_UID, name: demoProfile.displayName, avatar: '🧗', photoURL: null },
+    organizer: { uid: DEMO_UID, name: demoProfile.displayName, photoURL: null },
     createdBy: DEMO_UID,
     startsAt: at(-12, 7, 0),
     durationMinutes: 120,
-    location: 'Brooklyn Boulders, Gowanus',
-    latitude: 40.6782,
-    longitude: -73.9899,
+    location: 'Arkose Nation',
+    latitude: 48.8492,
+    longitude: 2.3990,
     attendees: 0,
     pendingCount: 0,
     waitlistCount: 0,
@@ -105,14 +107,14 @@ const hostedEvents: any[] = [
 ];
 
 const confirmedGuests = [
-  { uid: 'demo-lena', name: 'Lena Bauer', avatar: '👩🏼‍🦰' },
-  { uid: 'demo-yuki', name: 'Yuki Tanaka', avatar: '🧑🏻‍🎤' },
-  { uid: 'demo-marco', name: 'Marco Silva', avatar: '🧑🏽‍💻' },
-  { uid: 'demo-aisha', name: 'Aisha Bello', avatar: '👩🏾‍⚕️' },
-  { uid: 'demo-ines', name: 'Inès Moreau', avatar: '👩🏻‍🏫' },
-  { uid: 'demo-oliver', name: 'Oliver Grant', avatar: '👨🏼‍🌾' },
-  { uid: 'demo-noor', name: 'Noor Haddad', avatar: '👩🏽‍🔬' },
-  { uid: 'demo-jonas', name: 'Jonas Berg', avatar: '🧑🏼‍🎨' },
+  { uid: 'demo-lena', name: 'Lena Bauer' },
+  { uid: 'demo-yuki', name: 'Yuki Tanaka' },
+  { uid: 'demo-marco', name: 'Marco Silva' },
+  { uid: 'demo-aisha', name: 'Aisha Bello' },
+  { uid: 'demo-ines', name: 'Inès Moreau' },
+  { uid: 'demo-oliver', name: 'Oliver Grant' },
+  { uid: 'demo-noor', name: 'Noor Haddad' },
+  { uid: 'demo-jonas', name: 'Jonas Berg' },
 ];
 
 /**
@@ -122,9 +124,9 @@ const confirmedGuests = [
  */
 const hostedParticipants: Record<string, Attendee[]> = {
   'demo-hosted-1': [
-    { uid: 'demo-priya', name: 'Priya Raman', avatar: '👩🏽‍🎨', status: 'pending', reason: 'approval', paymentStatus: 'completed', joinedAt: new Date(Date.now() - minutes(90)) },
-    { uid: 'demo-tom', name: 'Tom Okafor', avatar: '🧑🏿‍🍳', status: 'pending', reason: 'approval', paymentStatus: 'completed', joinedAt: new Date(Date.now() - minutes(50)) },
-    { uid: 'demo-sam', name: 'Sam Whitfield', avatar: '🧔🏻', status: 'pending', reason: 'payment', paymentStatus: 'pending', joinedAt: new Date(Date.now() - minutes(20)) },
+    { uid: 'demo-priya', name: 'Priya Raman', status: 'pending', reason: 'approval', paymentStatus: 'pending', joinedAt: new Date(Date.now() - minutes(90)) },
+    { uid: 'demo-tom', name: 'Tom Okafor', status: 'pending', reason: 'approval', paymentStatus: 'pending', joinedAt: new Date(Date.now() - minutes(50)) },
+    { uid: 'demo-sam', name: 'Sam Whitfield', status: 'pending', reason: 'payment', paymentStatus: 'pending', joinedAt: new Date(Date.now() - minutes(20)) },
     ...confirmedGuests.map((guest, index) => ({
       ...guest,
       status: 'confirmed' as const,
@@ -132,8 +134,8 @@ const hostedParticipants: Record<string, Attendee[]> = {
       paymentStatus: 'completed' as const,
       joinedAt: new Date(Date.now() - days(index + 2)),
     })),
-    { uid: 'demo-ravi', name: 'Ravi Menon', avatar: '🧑🏾‍🚀', status: 'waitlisted', reason: 'waitlist', paymentStatus: 'completed', joinedAt: new Date(Date.now() - days(1)) },
-    { uid: 'demo-clara', name: 'Clara Nowak', avatar: '👩🏻‍🎤', status: 'waitlisted', reason: 'waitlist', paymentStatus: 'completed', joinedAt: new Date(Date.now() - minutes(240)) },
+    { uid: 'demo-ravi', name: 'Ravi Menon', status: 'waitlisted', reason: 'waitlist', paymentStatus: 'pending', joinedAt: new Date(Date.now() - days(1)) },
+    { uid: 'demo-clara', name: 'Clara Nowak', status: 'waitlisted', reason: 'waitlist', paymentStatus: 'pending', joinedAt: new Date(Date.now() - minutes(240)) },
   ],
   'demo-hosted-2': confirmedGuests.slice(0, 6).map((guest, index) => ({
     ...guest,
@@ -155,9 +157,12 @@ const seedEvents = (): any[] => [
     pendingCount: countBy(String(event.id), 'pending'),
     waitlistCount: countBy(String(event.id), 'waitlisted'),
   })),
-  ...mockEvents.map((event) => ({
+  ...demoEvents.map((event) => ({
     ...event,
     id: String(event.id),
+    status: 'active' as const,
+    pendingCount: 0,
+    waitlistCount: 0,
     createdBy: `demo-organizer-${event.id}`,
     organizer: {
       ...event.organizer,
@@ -188,8 +193,9 @@ const buildState = (): DemoState => {
 
   // Seed a few attendees on the shared seed events too, so "Who's going"
   // has something to show on events the demo user did not create.
-  const guestPool = [...confirmedGuests, ...otherPeople];
-  mockEvents.forEach((event, index) => {
+  // Two people are on both lists, and nobody goes to the same thing twice.
+  const guestPool = [...new Map([...confirmedGuests, ...otherPeople].map((guest) => [guest.uid, guest])).values()];
+  demoEvents.forEach((event, index) => {
     const going = Math.min(Number(event.attendees) || 0, 5);
     if (going === 0) return;
 
@@ -200,7 +206,6 @@ const buildState = (): DemoState => {
         return {
           uid: guest.uid,
           name: guest.name,
-          avatar: (guest as any).avatar,
           status: 'confirmed' as const,
           reason: 'direct' as const,
           paymentStatus: 'not_required' as const,
@@ -212,11 +217,11 @@ const buildState = (): DemoState => {
 
   // Two upcoming, two attended — enough to show both profile tabs populated.
   const commitments = new Map<string, UserCommitment>([
-    ['2', { eventId: '2', status: 'confirmed', reason: 'direct', paymentStatus: 'completed', committedAt: new Date(Date.now() - days(3)), eventTitle: 'Photography Walk' }],
-    ['6', { eventId: '6', status: 'pending', reason: 'approval', paymentStatus: 'completed', committedAt: new Date(Date.now() - days(1)), eventTitle: 'Rooftop Jazz & Wine' }],
-    ['5', { eventId: '5', status: 'waitlisted', reason: 'waitlist', paymentStatus: 'not_required', committedAt: new Date(Date.now() - days(2)), eventTitle: 'Community Garden Planting' }],
-    ['7', { eventId: '7', status: 'confirmed', reason: 'direct', paymentStatus: 'not_required', committedAt: new Date(Date.now() - days(10)), eventTitle: 'Sunset Beach Volleyball' }],
-    ['8', { eventId: '8', status: 'confirmed', reason: 'direct', paymentStatus: 'completed', committedAt: new Date(Date.now() - days(20)), eventTitle: 'Ceramics Studio Night' }],
+    ['2', { eventId: '2', status: 'confirmed', reason: 'direct', paymentStatus: 'completed', committedAt: new Date(Date.now() - days(3)), eventTitle: 'Photography walk' }],
+    ['6', { eventId: '6', status: 'pending', reason: 'approval', paymentStatus: 'pending', committedAt: new Date(Date.now() - days(1)), eventTitle: 'Rooftop jazz and wine' }],
+    ['5', { eventId: '5', status: 'waitlisted', reason: 'waitlist', paymentStatus: 'not_required', committedAt: new Date(Date.now() - days(2)), eventTitle: 'Planting day at the community garden' }],
+    ['7', { eventId: '7', status: 'confirmed', reason: 'direct', paymentStatus: 'not_required', committedAt: new Date(Date.now() - days(10)), eventTitle: 'Volleyball on the quay' }],
+    ['8', { eventId: '8', status: 'confirmed', reason: 'direct', paymentStatus: 'completed', committedAt: new Date(Date.now() - days(20)), eventTitle: 'Ceramics studio night' }],
   ]);
 
   const conversations: ConversationSummary[] = [
@@ -229,6 +234,7 @@ const buildState = (): DemoState => {
       lastMessage: 'Perfect, see you at 7:30!',
       lastMessageSenderId: 'demo-priya',
       updatedAt: new Date(Date.now() - minutes(12)),
+      unread: true,
     },
     {
       id: 'demo-conv-2',
@@ -256,7 +262,7 @@ const buildState = (): DemoState => {
     [
       'demo-conv-1',
       [
-        { id: 'm1', conversationId: 'demo-conv-1', senderId: 'demo-priya', text: 'Hey! Just requested a place at the supper club 🙌', createdAt: new Date(Date.now() - minutes(95)) },
+        { id: 'm1', conversationId: 'demo-conv-1', senderId: 'demo-priya', text: 'Hey! Just requested a place at the supper club', createdAt: new Date(Date.now() - minutes(95)) },
         { id: 'm2', conversationId: 'demo-conv-1', senderId: DEMO_UID, text: 'Saw it — approving you now. Any allergies I should know about?', createdAt: new Date(Date.now() - minutes(70)) },
         { id: 'm3', conversationId: 'demo-conv-1', senderId: 'demo-priya', text: 'No allergies, but I am vegetarian if that works?', createdAt: new Date(Date.now() - minutes(48)) },
         { id: 'm4', conversationId: 'demo-conv-1', senderId: DEMO_UID, text: 'Totally fine, three of the six courses already are. Doors at 7:30.', createdAt: new Date(Date.now() - minutes(30)) },
@@ -278,10 +284,10 @@ const buildState = (): DemoState => {
   ]);
 
   const ratings: Rating[] = [
-    { id: 'r1', eventId: 'demo-hosted-2', raterUid: 'demo-lena', rateeUid: DEMO_UID, rateeRole: 'organizer', qualityId: 'organized', qualityLabel: 'Super Organized', qualityEmoji: '📋', stars: 5, createdAt: new Date(Date.now() - days(11)) },
-    { id: 'r2', eventId: 'demo-hosted-2', raterUid: 'demo-yuki', rateeUid: DEMO_UID, rateeRole: 'organizer', qualityId: 'welcoming', qualityLabel: 'Very Welcoming', qualityEmoji: '🤗', stars: 5, createdAt: new Date(Date.now() - days(11)) },
-    { id: 'r3', eventId: 'demo-past-a', raterUid: 'demo-tom', rateeUid: DEMO_UID, rateeRole: 'organizer', qualityId: 'organized', qualityLabel: 'Super Organized', qualityEmoji: '📋', stars: 4, createdAt: new Date(Date.now() - days(40)) },
-    { id: 'r4', eventId: 'demo-past-a', raterUid: 'demo-priya', rateeUid: DEMO_UID, rateeRole: 'attendee', qualityId: 'positive', qualityLabel: 'Positive Energy', qualityEmoji: '😊', stars: 5, createdAt: new Date(Date.now() - days(40)) },
+    { id: 'r1', eventId: 'demo-hosted-2', raterUid: 'demo-lena', rateeUid: DEMO_UID, rateeRole: 'organizer', qualityId: 'organized', qualityLabel: 'Super organized', stars: 5, createdAt: new Date(Date.now() - days(11)) },
+    { id: 'r2', eventId: 'demo-hosted-2', raterUid: 'demo-yuki', rateeUid: DEMO_UID, rateeRole: 'organizer', qualityId: 'welcoming', qualityLabel: 'Very welcoming', stars: 5, createdAt: new Date(Date.now() - days(11)) },
+    { id: 'r3', eventId: 'demo-past-a', raterUid: 'demo-tom', rateeUid: DEMO_UID, rateeRole: 'organizer', qualityId: 'organized', qualityLabel: 'Super organized', stars: 4, createdAt: new Date(Date.now() - days(40)) },
+    { id: 'r4', eventId: 'demo-past-a', raterUid: 'demo-priya', rateeUid: DEMO_UID, rateeRole: 'attendee', qualityId: 'positive', qualityLabel: 'Positive energy', stars: 5, createdAt: new Date(Date.now() - days(40)) },
   ];
 
   return {

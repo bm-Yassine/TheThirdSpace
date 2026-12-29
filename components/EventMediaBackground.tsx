@@ -9,14 +9,15 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
+
+import { Night } from '../constants/design';
+import { pictureFor } from '../lib/coverLibrary';
 import type { Event, EventMedia } from '../lib/types';
 
 /**
  * The full-bleed background of an event card.
  *
- * Organizers could attach videos and they were uploaded and stored, but nothing
- * ever played them — the feed only read `imageUrl`, so a video-only event fell
- * back to a stock photo. This renders whichever the organizer actually chose.
+ * Renders whichever the host chose, a photo or a video.
  *
  * Only the card in view plays. Muted and looping, because the feed's own
  * soundtrack owns the audio and a video unmuting itself over it would be a
@@ -36,6 +37,7 @@ export default function EventMediaBackground({
   active,
   style,
   blurRadius = 0,
+  shape = 'tall',
 }: {
   event: Event;
   /** True when this card is the one on screen. */
@@ -47,6 +49,8 @@ export default function EventMediaBackground({
    * shows the media full-bleed and leaves it alone.
    */
   blurRadius?: number;
+  /** What it is about to fill, so the right crop is fetched. */
+  shape?: 'tall' | 'wide' | 'small';
 }) {
   const media = primaryMedia(event);
   const isVideo = media?.type === 'video';
@@ -101,7 +105,7 @@ export default function EventMediaBackground({
 
   return (
     <Image
-      source={{ uri: media.uri }}
+      source={{ uri: pictureFor(media.uri, shape) }}
       style={[styles.fill, style as StyleProp<ImageStyle>]}
       resizeMode="cover"
       blurRadius={blurRadius || undefined}
@@ -111,5 +115,5 @@ export default function EventMediaBackground({
 
 const styles = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  placeholder: { backgroundColor: '#111827' },
+  placeholder: { backgroundColor: Night.ground },
 });

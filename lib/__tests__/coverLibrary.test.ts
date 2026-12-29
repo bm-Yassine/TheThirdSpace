@@ -7,6 +7,7 @@ import {
   coversFor,
   findCover,
   isLibraryCover,
+  pictureFor,
   searchCovers,
   suggestCover,
 } from '../coverLibrary';
@@ -135,5 +136,19 @@ describe('findCover', () => {
   it('finds by id, and reports a miss', () => {
     assert.equal(findCover(COVERS[0].id)?.id, COVERS[0].id);
     assert.equal(findCover('nope'), undefined);
+  });
+});
+
+describe('pictureFor', () => {
+  it('asks for the shape it will be shown in', () => {
+    const stored = coverUrl(COVERS[0], 'full');
+    assert.match(pictureFor(stored, 'tall'), /w=1000&h=1700/);
+    assert.match(pictureFor(stored, 'small'), /w=240&h=240/);
+    assert.ok(pictureFor(stored, 'tall').includes(COVERS[0].id));
+  });
+
+  it("leaves a host's own photo alone", () => {
+    const own = 'https://firebasestorage.googleapis.com/v0/b/x/o/pic.jpg?alt=media&token=1';
+    assert.equal(pictureFor(own, 'tall'), own);
   });
 });

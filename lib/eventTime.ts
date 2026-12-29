@@ -116,7 +116,7 @@ export const isUpcoming = (event: any, now: Date = new Date()): boolean => {
 
 export const formatEventDate = (event: any): string => {
   const start = getEventStart(event);
-  if (!start) return typeof event?.date === 'string' && event.date ? event.date : 'Date TBD';
+  if (!start) return typeof event?.date === 'string' && event.date ? event.date : 'Date to be set';
   return start.toLocaleDateString(undefined, {
     weekday: 'short',
     month: 'short',
@@ -128,12 +128,12 @@ export const formatEventDate = (event: any): string => {
 export const formatEventTime = (event: any): string => {
   if (event?.timeFlexible) return 'Flexible';
   const start = getEventStart(event);
-  if (!start) return typeof event?.time === 'string' && event.time ? event.time : 'Time TBD';
+  if (!start) return typeof event?.time === 'string' && event.time ? event.time : 'time to be set';
   return start.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 };
 
 /**
- * "2:00 PM - 4:00 PM". The discovery card shows the full span because how long
+ * "2:00 PM to 4:00 PM". The discovery card shows the full span because how long
  * something runs is part of deciding whether to go.
  */
 export const formatEventTimeRange = (event: any): string => {
@@ -141,7 +141,7 @@ export const formatEventTimeRange = (event: any): string => {
 
   const start = getEventStart(event);
   if (!start) {
-    return typeof event?.time === 'string' && event.time ? event.time : 'Time TBD';
+    return typeof event?.time === 'string' && event.time ? event.time : 'time to be set';
   }
 
   const end = getEventEnd(event);
@@ -149,7 +149,38 @@ export const formatEventTimeRange = (event: any): string => {
   if (!end) return startLabel;
 
   const endLabel = end.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${startLabel} - ${endLabel}`;
+  return `${startLabel} to ${endLabel}`;
+};
+
+/** Calendar days, not lots of 24 hours: 9 tomorrow morning is tomorrow, even at midnight. */
+const daysBetween = (from: Date, to: Date): number => {
+  const startOfDay = (date: Date) =>
+    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  return Math.round((startOfDay(to) - startOfDay(from)) / 86_400_000);
+};
+
+/** "Now", "12 min", "3 h", "Tue", "4 Nov": how long ago, in as little as it takes. */
+export const formatAgo = (value: any, now: Date = new Date()): string => {
+  const date = toDate(value);
+  if (!date) return '';
+  const minutes = Math.round((now.getTime() - date.getTime()) / 60_000);
+  if (minutes < 1) return 'Now';
+  if (minutes < 60) return `${minutes} min`;
+  const days = daysBetween(date, now);
+  if (days === 0) return `${Math.round(minutes / 60)} h`;
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return date.toLocaleDateString(undefined, { weekday: 'short' });
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+
+/** A day, as the heading over that day's messages. */
+export const formatDay = (value: any, now: Date = new Date()): string => {
+  const date = toDate(value);
+  if (!date) return '';
+  const days = daysBetween(date, now);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 };
 
 /**
@@ -159,12 +190,7 @@ export const formatEventTimeRange = (event: any): string => {
 export const formatEventDateLabel = (event: any, now: Date = new Date()): string => {
   const start = getEventStart(event);
   if (!start) return formatEventDate(event);
-
-  const startOfDay = (date: Date) =>
-    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const dayDiff = Math.round(
-    (startOfDay(start) - startOfDay(now)) / (24 * 60 * 60 * 1000)
-  );
+  const dayDiff = daysBetween(now, start);
 
   if (dayDiff === 0) return 'Today';
   if (dayDiff === 1) return 'Tomorrow';
@@ -176,15 +202,14 @@ export const formatEventDateLabel = (event: any, now: Date = new Date()): string
 };
 
 export const formatEventDateTime = (event: any): string =>
-  `${formatEventDate(event)} • ${formatEventTime(event)}`;
+  `${formatEventDate(event)}, ${formatEventTime(event)}`;
 
 /** "in 3 days" / "2 weeks ago" for history and upcoming lists. */
 export const formatRelativeToNow = (event: any, now: Date = new Date()): string => {
   const start = getEventStart(event);
   if (!start) return '';
 
-  const diffMs = start.getTime() - now.getTime();
-  const diffDays = Math.round(diffMs / (24 * 60 * 60 * 1000));
+  const diffDays = daysBetween(now, start);
 
   if (diffDays === 0) return 'Today';
   if (diffDays === 1) return 'Tomorrow';

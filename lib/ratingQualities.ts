@@ -1,16 +1,5 @@
-import {
-  ClipboardCheck,
-  HeartHandshake,
-  Zap,
-  MessagesSquare,
-  Target,
-  HandHeart,
-  Smile,
-  Handshake,
-  Clock4,
-  Sparkles,
-  type LucideIcon,
-} from 'lucide-react-native';
+import type { Hue } from '../constants/design';
+import type { IconName } from '../components/glyphs';
 
 /**
  * The qualities people award each other after an event.
@@ -18,107 +7,89 @@ import {
  * Single source of truth: these were previously duplicated inside the rating
  * screen, so reputation badges elsewhere could not render the same icon or
  * wording.
- *
- * Icons are line glyphs from the same family as the rest of the app rather
- * than emoji. Emoji render differently on every platform, cannot be tinted,
- * and read as decoration; these carry the product's own visual language.
- * `emoji` is kept only so ratings written before this change still display.
  */
 
 export type Quality = {
   id: string;
   label: string;
   description: string;
-  Icon: LucideIcon;
-  /** Tint pair: [background, foreground]. */
-  tint: [string, string];
-  /** @deprecated legacy glyph, retained for ratings stored before icons. */
-  emoji: string;
+  icon: IconName;
+  hue: Hue;
 };
 
 export const ORGANIZER_QUALITIES: Quality[] = [
   {
     id: 'organized',
-    label: 'Super Organized',
+    label: 'Super organized',
     description: 'Everything was perfectly planned',
-    Icon: ClipboardCheck,
-    tint: ['#EEF2FF', '#4F46E5'],
-    emoji: '📋',
+    icon: 'clipboard',
+    hue: 'indigo',
   },
   {
     id: 'welcoming',
-    label: 'Very Welcoming',
+    label: 'Very welcoming',
     description: 'Made everyone feel included',
-    Icon: HeartHandshake,
-    tint: ['#FCE7F3', '#DB2777'],
-    emoji: '🤗',
+    icon: 'welcome',
+    hue: 'coral',
   },
   {
     id: 'energetic',
-    label: 'High Energy',
+    label: 'High energy',
     description: 'Brought great energy to the event',
-    Icon: Zap,
-    tint: ['#FEF3C7', '#D97706'],
-    emoji: '⚡',
+    icon: 'bolt',
+    hue: 'gold',
   },
   {
     id: 'communicative',
-    label: 'Great Communicator',
+    label: 'Great communicator',
     description: 'Kept everyone in the loop',
-    Icon: MessagesSquare,
-    tint: ['#DBEAFE', '#2563EB'],
-    emoji: '💬',
+    icon: 'chat',
+    hue: 'mint',
   },
 ];
 
 export const ATTENDEE_QUALITIES: Quality[] = [
   {
     id: 'engaged',
-    label: 'Highly Engaged',
+    label: 'Really there',
     description: 'Actively participated throughout',
-    Icon: Target,
-    tint: ['#EEF2FF', '#4F46E5'],
-    emoji: '🎯',
+    icon: 'target',
+    hue: 'indigo',
   },
   {
     id: 'respectful',
-    label: 'Very Respectful',
+    label: 'Very respectful',
     description: 'Respectful of others and the guidelines',
-    Icon: HandHeart,
-    tint: ['#DCFCE7', '#059669'],
-    emoji: '🙏',
+    icon: 'respect',
+    hue: 'mint',
   },
   {
     id: 'positive',
-    label: 'Positive Energy',
+    label: 'Positive energy',
     description: 'Brought great vibes to the group',
-    Icon: Smile,
-    tint: ['#FEF3C7', '#D97706'],
-    emoji: '😊',
+    icon: 'smile',
+    hue: 'gold',
   },
   {
     id: 'helpful',
-    label: 'Super Helpful',
+    label: 'Super helpful',
     description: 'Helped others and contributed',
-    Icon: Handshake,
-    tint: ['#CCFBF1', '#0D9488'],
-    emoji: '🤝',
+    icon: 'lifebuoy',
+    hue: 'mint',
   },
   {
     id: 'punctual',
-    label: 'Always Punctual',
+    label: 'Always on time',
     description: 'On time and ready to go',
-    Icon: Clock4,
-    tint: ['#DBEAFE', '#2563EB'],
-    emoji: '⏰',
+    icon: 'clock',
+    hue: 'indigo',
   },
   {
     id: 'enthusiastic',
-    label: 'Very Enthusiastic',
+    label: 'Very enthusiastic',
     description: 'Showed genuine enthusiasm',
-    Icon: Sparkles,
-    tint: ['#FCE7F3', '#DB2777'],
-    emoji: '🌟',
+    icon: 'sparkle',
+    hue: 'coral',
   },
 ];
 

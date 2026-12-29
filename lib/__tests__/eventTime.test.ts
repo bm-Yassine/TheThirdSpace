@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  formatAgo,
+  formatRelativeToNow,
   combineDateAndTime,
   formatEventDate,
   getEventEnd,
@@ -131,18 +133,18 @@ describe('byStartAscending', () => {
 describe('formatEventDate', () => {
   it('falls back to the legacy string rather than showing "Invalid Date"', () => {
     assert.equal(formatEventDate({ date: 'Next Friday' }), 'Next Friday');
-    assert.equal(formatEventDate({}), 'Date TBD');
+    assert.equal(formatEventDate({}), 'Date to be set');
   });
 });
 
 describe('formatEventTimeRange', () => {
-  it('shows the full span, matching the design intent', () => {
+  it('says when it starts and when it ends', () => {
     const start = new Date();
     start.setHours(14, 0, 0, 0);
     const label = formatEventTimeRange({ startsAt: start.toISOString(), durationMinutes: 120 });
     assert.match(label, /2:00/);
     assert.match(label, /4:00/);
-    assert.match(label, /-/);
+    assert.match(label, / to /);
   });
 
   it('honours the flexible-time flag', () => {
@@ -151,7 +153,7 @@ describe('formatEventTimeRange', () => {
 
   it('falls back to the legacy string when there is no parseable start', () => {
     assert.equal(formatEventTimeRange({ time: '8:00 AM - 9:30 AM' }), '8:00 AM - 9:30 AM');
-    assert.equal(formatEventTimeRange({}), 'Time TBD');
+    assert.equal(formatEventTimeRange({}), 'time to be set');
   });
 });
 
@@ -215,5 +217,23 @@ describe('map centring (median vs mean)', () => {
   it('median equals mean for a single tight cluster', () => {
     const longitudes = [-73.98, -73.99, -74.0];
     assert.equal(median(longitudes).toFixed(2), mean(longitudes).toFixed(2));
+  });
+});
+
+describe('formatRelativeToNow and formatAgo count calendar days', () => {
+  const lateEvening = new Date('2026-11-20T23:00:00');
+
+  it('calls tomorrow morning tomorrow, even ten hours before it', () => {
+    assert.equal(formatRelativeToNow({ startsAt: '2026-11-21T09:00:00' }, lateEvening), 'Tomorrow');
+    assert.equal(formatRelativeToNow({ startsAt: '2026-11-20T23:30:00' }, lateEvening), 'Today');
+  });
+
+  it('says how long ago in as little as it takes', () => {
+    const at = (iso: string) => formatAgo(new Date(iso), lateEvening);
+    assert.equal(at('2026-11-20T22:59:40'), 'Now');
+    assert.equal(at('2026-11-20T22:30:00'), '30 min');
+    assert.equal(at('2026-11-20T18:00:00'), '5 h');
+    assert.equal(at('2026-11-19T23:30:00'), 'Yesterday');
+    assert.equal(formatAgo(null), '');
   });
 });

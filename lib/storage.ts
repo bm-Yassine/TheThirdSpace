@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { auth, storage } from '../Backend/firebase';
 import type { EventMedia } from './types';
@@ -34,13 +35,53 @@ const toBlob = async (uri: string): Promise<Blob> => {
   return response.blob();
 };
 
+/** The longest side a photo is ever shown at, with room for sharp screens. */
+const MAX_SIDE = 2000;
+
+/**
+ * Redraws a photo smaller before it is sent, in browsers.
+ *
+ * A phone's photo can be over the size the storage rules accept, and takes a
+ * minute to send on a train. Redrawing also drops everything the camera wrote
+ * into the file, which for most phones includes exactly where it was taken.
+ */
+const lighten = async (blob: Blob): Promise<Blob> => {
+  if (Platform.OS !== 'web' || !blob.type.startsWith('image/') || blob.type === 'image/gif') return blob;
+  try {
+    const picture = await createImageBitmap(blob);
+    const scale = Math.min(1, MAX_SIDE / Math.max(picture.width, picture.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(picture.width * scale);
+    canvas.height = Math.round(picture.height * scale);
+    canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    picture.close();
+    const lighter = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.86));
+    return lighter ?? blob;
+  } catch {
+    // A kind of picture this browser cannot draw: send it as it is.
+    return blob;
+  }
+};
+
+/** What the storage rules allow, checked first so it can be explained. */
+const LIMITS_MB = { image: 10, video: 50, audio: 15 } as const;
+
+const checkSize = (blob: Blob) => {
+  const kind = blob.type.split('/')[0] as keyof typeof LIMITS_MB;
+  const limit = LIMITS_MB[kind];
+  if (limit && blob.size > limit * 1024 * 1024) {
+    throw new Error(`That ${kind === 'image' ? 'photo' : kind === 'audio' ? 'song' : kind} is over ${limit} MB. Choose a smaller one.`);
+  }
+};
+
 /** Uploads one file and resolves to its public download URL. */
 export const uploadFile = async (
   localUri: string,
   storagePath: string,
   onProgress?: (fraction: number) => void
 ): Promise<string> => {
-  const blob = await toBlob(localUri);
+  const blob = await lighten(await toBlob(localUri));
+  checkSize(blob);
   const task = uploadBytesResumable(ref(storage, storagePath), blob, {
     cacheControl: 'public,max-age=31536000',
   });

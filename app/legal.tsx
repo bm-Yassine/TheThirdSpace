@@ -1,7 +1,10 @@
-import React from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
-import { ArrowLeft } from 'lucide-react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+
+import { Choice } from '../components/ui/Chip';
+import Screen, { Section } from '../components/ui/Screen';
+import { Color, Type } from '../constants/design';
 
 /**
  * Privacy policy and terms.
@@ -11,17 +14,18 @@ import { router, useLocalSearchParams } from 'expo-router';
  * a lawyer — see the note at the top of the file in the repository README.
  */
 
-const LAST_UPDATED = '16 November 2026';
+const LAST_UPDATED = '29 December 2026';
 const CONTACT = 'dev.be.yassine@gmail.com';
 
-type Section = { heading: string; body: string[] };
+type Clause = { heading: string; body: string[] };
 
-const PRIVACY: Section[] = [
+const PRIVACY: Clause[] = [
   {
     heading: 'What we collect',
     body: [
       'Account: your email address and the name you choose. Your password is handled by Firebase Authentication and is never visible to us.',
-      'Profile: anything you add — a bio, interests, and a profile photo if you upload one.',
+      'Profile: anything you add, such as a bio, your interests, how you like to go out, and a photo.',
+      'What you do in the feed: which activities you were shown, opened, saved and joined, kept with your account and used only to order your own feed. It is deleted with your account.',
       'Events: the events you create, including their location, and the events you join, favourite or are waitlisted for.',
       'Messages: the content of messages you send to other users.',
       'Ratings: the qualities and star ratings you give and receive after an event.',
@@ -32,7 +36,8 @@ const PRIVACY: Section[] = [
   {
     heading: 'What we do not collect',
     body: [
-      'We do not track your location in the background. A location is attached to an event only when you choose a place while creating one.',
+      'We do not store where you are. If you allow it, your location is used on your own device to sort by distance and is never sent to us. An activity has a location only because its host chose a place for it.',
+      'We do not keep what a photo knows about where it was taken: that is removed before it is uploaded.',
       'We do not sell your data, and we do not share it with advertisers.',
       'We do not use advertising trackers, and nothing follows you across other websites.',
     ],
@@ -40,9 +45,9 @@ const PRIVACY: Section[] = [
   {
     heading: 'Who can see what',
     body: [
-      'Your name, profile photo, bio, interests and reputation are visible to other signed-in users.',
+      'Your name, photo, bio, interests, how you like to go out, the activities you have hosted and been to, and what people have said about you are visible to other signed-in members. Your email address is not.',
       'Events are public — anyone can browse them, including people without an account.',
-      'The list of who is attending an event is visible to that event’s organizer.',
+      'Who has a place at an activity, and who has asked for one, is visible to other signed-in members.',
       'Messages are visible only to you and the person you are messaging.',
       'Reports you file are not visible to the person you report.',
     ],
@@ -50,15 +55,22 @@ const PRIVACY: Section[] = [
   {
     heading: 'Where your data is held',
     body: [
-      'The app runs on Google Firebase (authentication, database and file storage) and is hosted on Vercel, which also provides the page-view analytics. Payments are processed by Stripe. Map tiles and place search come from OpenStreetMap.',
+      'The app runs on Google Firebase (authentication, database and file storage) and is hosted on Vercel, which also provides the page-view analytics. Payments are processed by Stripe. Map tiles and place search come from OpenStreetMap, which sees the address of a device that looks at the map. Library pictures come from Unsplash. Weather comes from Open-Meteo through our own server, so it learns nothing about you. Emails are sent by Resend.',
       'Data may be stored on servers outside your country, including in the United States, under those providers’ own data protection commitments.',
+    ],
+  },
+  {
+    heading: 'Emails',
+    body: [
+      'We email you about activities you have a place at: the morning of, when a host answers, and if something changes. You can turn these off in your profile.',
+      'The weekly suggestions are sent only if you ask for them, and every one has a link that stops them.',
     ],
   },
   {
     heading: 'Your rights',
     body: [
       'You can see and edit your profile data at any time from the Profile screen.',
-      'You can delete your account from Profile → Delete my account. This removes your profile, your events, your messages, your ratings and your uploaded files. It cannot be undone.',
+      'You can delete your account from your profile, under Delete my account. This removes your profile, your events, your messages, your ratings and your uploaded files. It cannot be undone.',
       'If you are in the EU or UK, you also have the right to request a copy of your data, to object to processing, and to complain to your national data protection authority.',
       `For anything else, contact ${CONTACT}.`,
     ],
@@ -72,7 +84,7 @@ const PRIVACY: Section[] = [
   },
 ];
 
-const TERMS: Section[] = [
+const TERMS: Clause[] = [
   {
     heading: 'Using the app',
     body: [
@@ -121,98 +133,35 @@ const TERMS: Section[] = [
   },
 ];
 
-export default function LegalScreen() {
-  const params = useLocalSearchParams();
-  const initialTab = String(params.tab || 'privacy') === 'terms' ? 'terms' : 'privacy';
-  const [tab, setTab] = React.useState<'privacy' | 'terms'>(initialTab);
+type Tab = 'privacy' | 'terms';
 
-  const sections = tab === 'privacy' ? PRIVACY : TERMS;
+export default function LegalScreen() {
+  const [tab, setTab] = useState<Tab>(useLocalSearchParams().tab === 'terms' ? 'terms' : 'privacy');
 
   return (
-    <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <ArrowLeft size={22} color="#111827" />
-        </Pressable>
-        <Text style={styles.headerTitle}>Privacy & Terms</Text>
-      </View>
-
-      <View style={styles.tabs}>
-        {(['privacy', 'terms'] as const).map((key) => (
-          <Pressable
-            key={key}
-            onPress={() => setTab(key)}
-            style={[styles.tab, tab === key && styles.tabActive]}
-          >
-            <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>
-              {key === 'privacy' ? 'Privacy Policy' : 'Terms of Use'}
+    <Screen
+      back
+      title="Privacy and terms"
+      belowHeader={
+        <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 8 }}>
+          <Choice label="Privacy" selected={tab === 'privacy'} onPress={() => setTab('privacy')} />
+          <Choice label="Terms" selected={tab === 'terms'} onPress={() => setTab('terms')} />
+        </View>
+      }
+    >
+      <Text style={[Type.small, { color: Color.text3 }]}>Last updated {LAST_UPDATED}</Text>
+      {(tab === 'privacy' ? PRIVACY : TERMS).map((section) => (
+        <Section key={section.heading} title={section.heading}>
+          {section.body.map((paragraph) => (
+            <Text key={paragraph} style={[Type.body, { color: Color.text2 }]}>
+              {paragraph}
             </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.updated}>Last updated {LAST_UPDATED}</Text>
-
-        {sections.map((section) => (
-          <View key={section.heading} style={styles.section}>
-            <Text style={styles.heading}>{section.heading}</Text>
-            {section.body.map((paragraph, index) => (
-              <Text key={index} style={styles.paragraph}>
-                {paragraph}
-              </Text>
-            ))}
-          </View>
-        ))}
-
-        <Text style={styles.footer}>
-          The Third Space is an independent project. Questions about your data can go to{' '}
-          {CONTACT}.
-        </Text>
-      </ScrollView>
-    </View>
+          ))}
+        </Section>
+      ))}
+      <Text style={[Type.small, { color: Color.text3 }]}>
+        The Third Space is an independent project. Questions can go to {CONTACT}.
+      </Text>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingTop: 16,
-    paddingBottom: 12,
-  },
-  iconBtn: { padding: 6, borderRadius: 999 },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: '#111827' },
-
-  tabs: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e5e7eb',
-  },
-  tab: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999, backgroundColor: '#f3f4f6' },
-  tabActive: { backgroundColor: '#111827' },
-  tabText: { fontSize: 13, fontWeight: '600', color: '#4b5563' },
-  tabTextActive: { color: '#fff' },
-
-  content: { padding: 20, paddingBottom: 60 },
-  updated: { fontSize: 12, color: '#9ca3af', marginBottom: 20 },
-
-  section: { marginBottom: 22 },
-  heading: { fontSize: 15, fontWeight: '700', color: '#111827', marginBottom: 8 },
-  paragraph: { fontSize: 14, color: '#374151', lineHeight: 21, marginBottom: 8 },
-
-  footer: {
-    fontSize: 12,
-    color: '#6b7280',
-    lineHeight: 18,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#e5e7eb',
-    paddingTop: 16,
-  },
-});

@@ -5,7 +5,7 @@ import {
   demoState,
 } from './demoData';
 import { hasEventEnded } from './eventTime';
-import { counterChanges, decideJoinOutcome } from './participation';
+import { counterChanges, decideApprovalOutcome, decideJoinOutcome } from './participation';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from './types';
 import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } from '../Backend/firebase';
 
@@ -39,10 +39,9 @@ export const demoService = {
     if (!event) return delay(null);
     return delay({
       uid,
-      email: '',
       displayName: event.organizer?.name || 'Organizer',
       photoURL: null,
-      bio: 'Organizes events on The Third Space.',
+      bio: 'Puts things on in Paris, mostly so there’s someone to talk to.',
       interests: [],
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -73,6 +72,10 @@ export const demoService = {
       events = events.filter((event) => event.createdBy === filters.organizerId);
     }
     return delay(filters?.limit ? events.slice(0, filters.limit) : events);
+  },
+
+  async getUpcomingEvents() {
+    return delay(demoEventList());
   },
 
   async getEvent(eventId: string) {
@@ -157,43 +160,40 @@ export const demoService = {
     return delay(undefined);
   },
 
-  async joinEvent(eventId: string, options?: { paymentCompleted?: boolean }) {
+  async joinEvent(eventId: string) {
     const id = String(eventId);
     const event = demoState.events.get(id);
-    if (!event) throw new Error('Event not found');
+    if (!event) throw new Error('This activity no longer exists.');
+    const existing = demoState.commitments.get(id);
+    if (existing) return delay({ status: existing.status, reason: existing.reason ?? 'direct' });
 
-    const { status, reason } = decideJoinOutcome({
+    const cost = Number(event.cost || 0);
+    const outcome = decideJoinOutcome({
       confirmedCount: Number(event.attendees || 0),
       maxAttendees: Number(event.maxAttendees || 0),
-      cost: Number(event.cost || 0),
+      cost,
       requiresApproval: !!event.requiresApproval,
-      paymentCompleted: !!options?.paymentCompleted,
+      paymentCompleted: false,
     });
+    const row = {
+      ...outcome,
+      paymentStatus: cost > 0 ? ('pending' as const) : ('not_required' as const),
+    };
 
-    applyCounters(event, null, status);
+    applyCounters(event, null, outcome.status);
     participantsFor(id).push({
       uid: DEMO_UID,
       name: demoState.profile.displayName,
-      avatar: '🙂',
-      status,
-      reason,
-      paymentStatus: Number(event.cost || 0) > 0 ? (options?.paymentCompleted ? 'completed' : 'pending') : 'not_required',
+      ...row,
       joinedAt: new Date(),
     });
     demoState.commitments.set(id, {
       eventId: id,
-      status,
-      reason,
-      paymentStatus: Number(event.cost || 0) > 0 ? (options?.paymentCompleted ? 'completed' : 'pending') : 'not_required',
+      ...row,
       committedAt: new Date(),
       eventTitle: event.title,
     });
-
-    return delay({ status, reason });
-  },
-
-  async commitToEvent(eventId: string, options?: { paymentCompleted?: boolean }) {
-    return this.joinEvent(eventId, options);
+    return delay(outcome);
   },
 
   async leaveEvent(eventId: string) {
@@ -206,12 +206,20 @@ export const demoService = {
     return delay(undefined);
   },
 
-  async cancelCommitment(eventId: string) {
-    return this.leaveEvent(eventId);
-  },
-
   async getUserCommitments(): Promise<UserCommitment[]> {
     return delay(Array.from(demoState.commitments.values()));
+  },
+
+  async getAttendedEvents(uid: string) {
+    const been =
+      uid === DEMO_UID
+        ? Array.from(demoState.commitments.values())
+            .filter((commitment) => commitment.status === 'confirmed')
+            .map((commitment) => String(commitment.eventId))
+        : Array.from(demoState.participants.entries())
+            .filter(([, list]) => list.some((p) => p.uid === uid && p.status === 'confirmed'))
+            .map(([id]) => id);
+    return delay(been.map((id) => demoState.events.get(id)).filter((event) => event && hasEventEnded(event)));
   },
 
   async getUserCommitment(eventId: string): Promise<UserCommitment | null> {
@@ -234,37 +242,42 @@ export const demoService = {
     return () => clearInterval(timer);
   },
 
-  async setParticipantStatus(eventId: string, participantUid: string, nextStatus: AttendeeStatus) {
-    const id = String(eventId);
-    const event = demoState.events.get(id);
-    const participant = participantsFor(id).find((p) => p.uid === participantUid);
-    if (!event || !participant) throw new Error('Participant not found');
+  async decide(eventId: string, uid: string, answer: 'approve' | 'decline') {
+    const event = demoState.events.get(String(eventId));
+    const participant = participantsFor(String(eventId)).find((p) => p.uid === uid);
+    if (!event || !participant) throw new Error('They’re no longer on the list.');
 
-    if (nextStatus === 'confirmed' && Number(event.cost || 0) > 0 && participant.paymentStatus !== 'completed') {
-      throw new Error('This person has not completed payment yet');
-    }
-
-    applyCounters(event, participant.status, nextStatus);
-    participant.status = nextStatus;
-    return delay(undefined);
+    const outcome =
+      answer === 'decline'
+        ? { status: 'declined' as const, reason: 'approval' as const }
+        : decideApprovalOutcome({
+            cost: Number(event.cost || 0),
+            paymentCompleted: participant.paymentStatus === 'completed',
+          });
+    applyCounters(event, participant.status, outcome.status);
+    Object.assign(participant, outcome);
+    return delay(outcome);
   },
 
   async approveParticipant(eventId: string, uid: string) {
-    return this.setParticipantStatus(eventId, uid, 'confirmed');
+    return this.decide(eventId, uid, 'approve');
   },
 
   async declineParticipant(eventId: string, uid: string) {
-    return this.setParticipantStatus(eventId, uid, 'declined');
+    return this.decide(eventId, uid, 'decline');
   },
 
-  async markParticipantPaid(eventId: string) {
+  /** Stands in for Stripe: pays for the place without any money. */
+  async completeDemoPayment(eventId: string) {
+    const event = demoState.events.get(String(eventId));
     const commitment = demoState.commitments.get(String(eventId));
-    if (commitment) commitment.paymentStatus = 'completed';
+    const row = participantsFor(String(eventId)).find((p) => p.uid === DEMO_UID);
+    if (!event || !commitment) throw new Error('There isn’t a place waiting for your payment.');
+    applyCounters(event, commitment.status, 'confirmed');
+    for (const target of [commitment, row]) {
+      if (target) Object.assign(target, { status: 'confirmed', reason: 'direct', paymentStatus: 'completed' });
+    }
     return delay(undefined);
-  },
-
-  async promoteFromWaitlist() {
-    return delay(null);
   },
 
   async getOrCreateConversation(otherUserId: string) {
@@ -276,7 +289,8 @@ export const demoService = {
       id,
       participantIds: [DEMO_UID, otherUserId],
       otherUserId,
-      otherUserName: 'Organizer',
+      otherUserName:
+        demoEventList().find((event: any) => event.createdBy === otherUserId)?.organizer.name || 'Someone',
       otherUserPhotoURL: null,
       lastMessage: '',
       updatedAt: new Date(),
@@ -297,6 +311,11 @@ export const demoService = {
     onChange([...demoState.conversations]);
     const timer = setInterval(() => onChange([...demoState.conversations]), 700);
     return () => clearInterval(timer);
+  },
+
+  async markConversationRead(conversationId: string) {
+    const conversation = demoState.conversations.find((c) => c.id === conversationId);
+    if (conversation) conversation.unread = false;
   },
 
   subscribeToConversationMessages(
@@ -331,16 +350,8 @@ export const demoService = {
     return delay(message.id);
   },
 
-  async recordPayment() {
-    return delay('demo-payment');
-  },
-
   async reportContent() {
     return delay('demo-report');
-  },
-
-  async notify() {
-    return delay(undefined);
   },
 
   subscribeToNotifications(onChange: (items: any[]) => void) {
@@ -349,10 +360,10 @@ export const demoService = {
       {
         id: 'demo-n1',
         kind: 'request_approved',
-        title: "You're in",
-        body: 'The organizer approved you for Rooftop Jazz & Wine.',
+        title: 'You’re in',
+        body: 'The host said yes. See you at Photography walk.',
         route: '/activity_detail',
-        params: { eventId: '6' },
+        params: { eventId: '2' },
         readAt: null,
         createdAt: new Date(Date.now() - 1000 * 60 * 24),
       },
@@ -390,8 +401,7 @@ export const demoService = {
     return delay([] as string[]);
   },
 
-  async deleteAccountAndData(onStep?: (step: string) => void) {
-    onStep?.('Removing your profile');
+  async deleteAccountAndData() {
     return delay(undefined);
   },
 
@@ -409,7 +419,6 @@ export const demoService = {
         rateeRole: entry.rateeRole,
         qualityId: entry.qualityId,
         qualityLabel: entry.qualityLabel,
-        qualityEmoji: entry.qualityEmoji,
         stars: entry.stars,
         createdAt: new Date(),
       } as Rating);

@@ -1,159 +1,73 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, Pressable, Animated, Easing, StyleSheet } from 'react-native';
-import Svg, { Circle, Defs, ClipPath, G } from 'react-native-svg';
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+
+import { Color, Night, Space, Type } from '../constants/design';
 import { useAuth } from '../lib/auth';
+import Button from './ui/Button';
+import Enter from './ui/Enter';
+import Mark from './ui/Mark';
 
 /**
- * What someone sees when the feed has nothing in it.
+ * What someone sees when there is nothing on.
  *
- * This is the first screen of a brand new install and of a brand new city, so
- * it carries the weight of explaining the product. "No events found" said
- * nothing about what the app is for or what to do next.
- *
- * The mark draws itself in — three circles meeting — which is both the logo
- * and the idea: the third space is where people's circles overlap.
+ * This is the first screen of a new city as well as of a bad connection, so it
+ * says which of those it is, what the place is for, and what to do next.
  */
 export default function EmptyFeed({
-  tone = 'dark',
+  onPage = false,
   filtered = false,
+  failed = false,
   onClearFilters,
+  onRetry,
 }: {
-  /** 'dark' for the full-bleed feed, 'light' for screens on white. */
-  tone?: 'dark' | 'light';
-  /** True when the feed is empty because of filters rather than having no events. */
+  /** On a page that follows the device's mode, rather than in the feed. */
+  onPage?: boolean;
+  /** Empty because of what was searched for, not for want of activities. */
   filtered?: boolean;
+  failed?: boolean;
   onClearFilters?: () => void;
+  onRetry?: () => void;
 }) {
   const { user } = useAuth();
-  const enter = useRef(new Animated.Value(0)).current;
-  const drift = useRef(new Animated.Value(0)).current;
+  const [ink, soft] = onPage ? [Color.text, Color.text2] : [Night.text, Night.text2];
 
-  useEffect(() => {
-    Animated.timing(enter, {
-      toValue: 1,
-      duration: 620,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+  const say = failed
+    ? { title: 'Can’t reach the city', body: 'Check your connection. Everything will be here when you’re back.' }
+    : filtered
+      ? { title: 'Nothing like that yet', body: 'Try a wider date, or one filter fewer.' }
+      : user
+        ? { title: 'It starts with someone', body: 'Nothing’s on nearby yet. Put something up and it’s the first thing people see.' }
+        : { title: 'Find your people', body: 'See what’s happening around you, and who’s going.' };
 
-    // A slow breath, matching the floating navigation, so the screen feels
-    // alive rather than broken.
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(drift, { toValue: 1, duration: 2600, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        Animated.timing(drift, { toValue: 0, duration: 2600, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-      ])
-    ).start();
-  }, [enter, drift]);
-
-  const isDark = tone === 'dark';
-  const ink = isDark ? '#ffffff' : '#111827';
-  const muted = isDark ? 'rgba(255,255,255,0.68)' : '#6b7280';
-  const stroke = isDark ? 'rgba(255,255,255,0.9)' : '#111827';
-
-  const translateY = Animated.add(
-    enter.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }),
-    drift.interpolate({ inputRange: [0, 1], outputRange: [0, -6] })
+  const action = failed ? (
+    <Button title="Try again" icon="undo" onPress={onRetry} variant={onPage ? 'primary' : 'light'} />
+  ) : filtered ? (
+    <Button title="Clear filters" onPress={onClearFilters} variant={onPage ? 'primary' : 'light'} />
+  ) : (
+    <Button
+      title={user ? 'Create an activity' : 'Create an account'}
+      onPress={() => router.push(user ? '/create' : '/login')}
+      variant={onPage ? 'primary' : 'light'}
+    />
   );
 
-  const headline = filtered
-    ? 'Nothing matches those filters'
-    : user
-    ? 'Nothing happening yet'
-    : 'Find your people';
-
-  const body = filtered
-    ? 'Try widening the dates, or clearing a tag.'
-    : user
-    ? 'Be the one who starts something. Create an event and it appears here for everyone nearby.'
-    : 'The Third Space is where you find what is happening around you — and the people doing it.';
-
   return (
-    <View style={[styles.wrap, isDark ? styles.wrapDark : styles.wrapLight]}>
-      <Animated.View style={{ opacity: enter, transform: [{ translateY }] }}>
-        {/* The app mark, at the same proportions as the icon. */}
-        <Svg width={92} height={92} viewBox="0 0 100 100" style={styles.mark}>
-          <Defs>
-            <ClipPath id="ef0">
-              <Circle cx="50" cy="41.8" r="20" />
-            </ClipPath>
-            <ClipPath id="ef1">
-              <Circle cx="59.5" cy="58.2" r="20" />
-            </ClipPath>
-            <ClipPath id="ef2">
-              <Circle cx="40.5" cy="58.2" r="20" />
-            </ClipPath>
-          </Defs>
-          <G fill="none" stroke={stroke} strokeWidth="4.5">
-            <Circle cx="50" cy="41.8" r="20" />
-            <Circle cx="59.5" cy="58.2" r="20" />
-            <Circle cx="40.5" cy="58.2" r="20" />
-          </G>
-          {/* The shared middle, lit — the third space itself. */}
-          <G clipPath="url(#ef0)">
-            <G clipPath="url(#ef1)">
-              <G clipPath="url(#ef2)">
-                <Circle cx="50" cy="50" r="50" fill="#6366f1" />
-              </G>
-            </G>
-          </G>
-        </Svg>
-      </Animated.View>
-
-      <Animated.View style={{ opacity: enter, transform: [{ translateY }] }}>
-        <Text style={[styles.headline, { color: ink }]}>{headline}</Text>
-        <Text style={[styles.body, { color: muted }]}>{body}</Text>
-
-        <View style={styles.actions}>
-          {filtered ? (
-            <Pressable onPress={onClearFilters} style={[styles.primary, isDark && styles.primaryOnDark]}>
-              <Text style={[styles.primaryText, isDark && styles.primaryTextOnDark]}>
-                Clear filters
-              </Text>
-            </Pressable>
-          ) : user ? (
-            <Pressable
-              onPress={() => router.push('/create')}
-              style={[styles.primary, isDark && styles.primaryOnDark]}
-            >
-              <Text style={[styles.primaryText, isDark && styles.primaryTextOnDark]}>
-                Create an event
-              </Text>
-            </Pressable>
-          ) : (
-            <Pressable
-              onPress={() => router.push('/login')}
-              style={[styles.primary, isDark && styles.primaryOnDark]}
-            >
-              <Text style={[styles.primaryText, isDark && styles.primaryTextOnDark]}>
-                Get started
-              </Text>
-            </Pressable>
-          )}
-        </View>
-      </Animated.View>
+    <View style={[styles.wrap, !onPage && { backgroundColor: Night.ground }]}>
+      <Enter style={styles.inside}>
+        <Mark size={104} ring={ink} core={onPage ? Color.indigo : Night.indigo} breathing />
+        <Text accessibilityRole="header" style={[Type.hero, styles.center, { color: ink }]}>
+          {say.title}
+        </Text>
+        <Text style={[Type.body, styles.center, { color: soft }]}>{say.body}</Text>
+        <View style={{ marginTop: 14 }}>{action}</View>
+      </Enter>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 34 },
-  wrapDark: { backgroundColor: '#0b0f1a' },
-  wrapLight: { backgroundColor: '#ffffff' },
-
-  mark: { alignSelf: 'center', marginBottom: 22 },
-  headline: { fontSize: 22, fontWeight: '700', textAlign: 'center' },
-  body: { fontSize: 14.5, lineHeight: 21, textAlign: 'center', marginTop: 10 },
-
-  actions: { alignItems: 'center', marginTop: 22 },
-  primary: {
-    paddingHorizontal: 22,
-    paddingVertical: 13,
-    borderRadius: 999,
-    backgroundColor: '#111827',
-  },
-  primaryOnDark: { backgroundColor: '#ffffff' },
-  primaryText: { fontSize: 14, fontWeight: '700', color: '#ffffff' },
-  primaryTextOnDark: { color: '#111827' },
+  wrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Space.xl, minHeight: 420 },
+  inside: { alignItems: 'center', gap: 12, maxWidth: 360 },
+  center: { textAlign: 'center' },
 });

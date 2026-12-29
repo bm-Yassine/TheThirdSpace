@@ -1,13 +1,4 @@
 /**
- * Runtime feature flags.
- *
- * Mock events used to be merged unconditionally into the live feed, which meant
- * the production site showed seed data next to real user events. They are now
- * opt-in: set EXPO_PUBLIC_USE_MOCK_EVENTS=true for a populated local dev feed.
- */
-export const USE_MOCK_EVENTS = process.env.EXPO_PUBLIC_USE_MOCK_EVENTS === 'true';
-
-/**
  * Demo mode: runs the app against a seeded in-memory store with a signed-in
  * demo user and no Firebase. Lets someone click through every screen — profile,
  * approvals, chat, ratings — without creating an account, which is what a

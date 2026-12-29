@@ -1,88 +1,88 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Animated, Easing, StyleSheet } from 'react-native';
-import FloatingNavigation from '../components/FloatingNavigation';
-import DiscoverView from '../components/home/DiscoverView';
-import CardsView from '../components/home/CardsView';
-import MapView from '../components/home/MapView';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 
-type ViewMode = 'discover' | 'cards' | 'map';
+import FloatingNavigation from '../components/FloatingNavigation';
+import CardsView from '../components/home/CardsView';
+import DiscoverView from '../components/home/DiscoverView';
+import MapView from '../components/home/MapView';
+import type { ViewMode } from '../components/home/ViewSwitcher';
+import { Color, Night } from '../constants/design';
+import { useReducedMotion } from '../lib/motion';
 
 const ORDER: ViewMode[] = ['discover', 'cards', 'map'];
 
+/** What is on: one at a time, as cards, or on a map. */
 export default function HomeScreen() {
-  const [viewMode, setViewMode] = useState<ViewMode>('discover');
-  const [renderedMode, setRenderedMode] = useState<ViewMode>('discover');
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const navigationTone: 'light' | 'dark' = 'light';
+  const [mode, setMode] = useState<ViewMode>('discover');
+  const [rendered, setRendered] = useState<ViewMode>('discover');
+  const reduced = useReducedMotion();
+  // Coming back to the feed picks up where it was left.
+  const place = useRef(0);
+  const remember = useCallback((index: number) => {
+    place.current = index;
+  }, []);
 
-  // Cross-fade with a slight directional slide, so switching lenses reads as
-  // moving between them rather than the screen being replaced. The three views
-  // show the same events, and an instant swap made them feel like separate
-  // sections of the app.
   const transition = useRef(new Animated.Value(1)).current;
   const direction = useRef(0);
 
-  const changeView = useCallback(
+  const change = useCallback(
     (next: ViewMode) => {
-      if (next === viewMode) return;
-      direction.current = ORDER.indexOf(next) > ORDER.indexOf(viewMode) ? 1 : -1;
-      setViewMode(next);
+      if (next === mode) return;
+      direction.current = ORDER.indexOf(next) > ORDER.indexOf(mode) ? 1 : -1;
+      setMode(next);
     },
-    [viewMode]
+    [mode]
   );
 
+  // The three show the same activities, so changing between them slides a
+  // little rather than cutting, as if stepping sideways.
   useEffect(() => {
-    if (viewMode === renderedMode) return;
-
-    // Fade the outgoing view out, swap, then bring the incoming one in.
+    if (mode === rendered) return;
     Animated.timing(transition, {
       toValue: 0,
-      duration: 140,
+      duration: 130,
       easing: Easing.in(Easing.quad),
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (!finished) return;
-      setRenderedMode(viewMode);
+      setRendered(mode);
       Animated.timing(transition, {
         toValue: 1,
-        duration: 240,
+        duration: 260,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
     });
-  }, [viewMode, renderedMode, transition]);
+  }, [mode, rendered, transition]);
 
-  const translateX = transition.interpolate({
-    inputRange: [0, 1],
-    outputRange: [direction.current * 22, 0],
-  });
-
+  const overPhoto = rendered === 'discover';
   return (
-    <View style={styles.container}>
-      <Animated.View style={[styles.viewport, { opacity: transition, transform: [{ translateX }] }]}>
-        {renderedMode === 'discover' && (
-          <DiscoverView
-            currentIndex={currentIndex}
-            setCurrentIndex={setCurrentIndex}
-            viewMode={viewMode}
-            setViewMode={changeView}
-          />
+    <View style={[styles.screen, { backgroundColor: overPhoto ? Night.ground : Color.ground }]}>
+      <Animated.View
+        style={{
+          flex: 1,
+          opacity: transition,
+          transform: reduced
+            ? []
+            : [
+                {
+                  translateX: transition.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [direction.current * 24, 0],
+                  }),
+                },
+              ],
+        }}
+      >
+        {rendered === 'discover' && (
+          <DiscoverView startAt={place.current} onIndex={remember} viewMode={mode} setViewMode={change} />
         )}
-        {renderedMode === 'cards' && <CardsView viewMode={viewMode} setViewMode={changeView} />}
-        {renderedMode === 'map' && <MapView viewMode={viewMode} setViewMode={changeView} />}
+        {rendered === 'cards' && <CardsView viewMode={mode} setViewMode={change} />}
+        {rendered === 'map' && <MapView viewMode={mode} setViewMode={change} />}
       </Animated.View>
-
-      <FloatingNavigation activeScreen="home" tone={navigationTone} />
+      <FloatingNavigation activeScreen="home" overPhoto={overPhoto} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0b0f1a',
-  },
-  viewport: {
-    flex: 1,
-  },
-});
+const styles = StyleSheet.create({ screen: { flex: 1 } });

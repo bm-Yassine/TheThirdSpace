@@ -1,14 +1,16 @@
 import React from 'react';
 import { ScrollViewStyleReset } from 'expo-router/html';
 
+import { PALETTES, themeCss } from '../constants/palette';
+import { PRELOADED_FONTS, fontCss } from '../lib/fonts';
+
 /**
- * The HTML shell for every statically rendered web page.
+ * The HTML shell for every page of the site.
  *
- * Expo's export does not emit PWA metadata, so without this the app cannot be
- * installed to a desktop or home screen with its own icon and name — it would
- * appear as a generic browser shortcut. This adds the manifest, the iOS
- * touch icon (iOS ignores the manifest for home-screen icons) and the theme
- * colour that tints the browser and OS chrome.
+ * Expo's export emits no PWA metadata, so without this the app cannot be
+ * installed with its own icon and name. It also carries the theme and the
+ * typefaces, so the first paint is already in the device's mode: the choice
+ * between Dusk and Daylight is made in CSS, before any script has loaded.
  */
 export default function Root({ children }: { children: React.ReactNode }) {
   return (
@@ -21,17 +23,26 @@ export default function Root({ children }: { children: React.ReactNode }) {
           content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover"
         />
 
-        <title>The Third Space — Find your people</title>
+        {/* The title is set by components/PageTitle: one here would be ignored. */}
         <meta
           name="description"
-          content="Find what is happening around you — and the people doing it."
+          content="Find what is happening around you, and the people doing it."
         />
 
         {/* Installability */}
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#0B0F1A" />
+        <meta
+          name="theme-color"
+          media="(prefers-color-scheme: light)"
+          content={PALETTES.daylight.ground}
+        />
+        <meta
+          name="theme-color"
+          media="(prefers-color-scheme: dark)"
+          content={PALETTES.dusk.ground}
+        />
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="Third Space" />
 
         {/* iOS reads this rather than the manifest for the home-screen icon. */}
@@ -39,26 +50,35 @@ export default function Root({ children }: { children: React.ReactNode }) {
         <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
         <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png" />
 
-        {/* Link previews, for when someone shares an event. */}
+        {/* Link previews for the site itself; an activity has its own. */}
         <meta property="og:site_name" content="The Third Space" />
         <meta property="og:type" content="website" />
         <meta property="og:title" content="The Third Space" />
         <meta
           property="og:description"
-          content="Find what is happening around you — and the people doing it."
+          content="Find what is happening around you, and the people doing it."
         />
-        <meta property="og:image" content="/icons/icon-512.png" />
+        {/* Absolute: a crawler has no page to resolve a relative path against. */}
+        <meta property="og:image" content="https://thethirdspaceapp.com/icons/icon-512.png" />
         <meta name="twitter:card" content="summary" />
 
-        {/*
-          Keeps the body background from flashing white before React mounts,
-          and stops the page itself scrolling behind the full-screen feed.
-        */}
+        {PRELOADED_FONTS.map((href) => (
+          <link key={href} rel="preload" as="font" type="font/woff2" href={href} crossOrigin="anonymous" />
+        ))}
+
         <ScrollViewStyleReset />
-        <style dangerouslySetInnerHTML={{ __html: `
-          html, body { background-color: #0B0F1A; }
-          body { overscroll-behavior-y: none; }
-        ` }} />
+        <style
+          id="ts-theme"
+          dangerouslySetInnerHTML={{
+            __html: `${fontCss()}${themeCss()}
+html,body{background-color:var(--ts-ground);color:var(--ts-text)}
+body{overscroll-behavior-y:none;font-family:Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2.5px solid var(--ts-indigo);outline-offset:2px}
+input:focus-visible,textarea:focus-visible{outline:none}
+::selection{background:var(--ts-indigo);color:var(--ts-on-indigo)}
+@media (prefers-reduced-motion:reduce){*{transition-duration:0.01ms!important}}`,
+          }}
+        />
       </head>
       <body>{children}</body>
     </html>

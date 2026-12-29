@@ -55,6 +55,19 @@ export const coverUrl = (cover: Cover, size: 'thumb' | 'card' | 'full' = 'card')
   return `${UNSPLASH}${cover.id}?${dimensions}&fit=crop&auto=format&q=80`;
 };
 
+/**
+ * Asks the picture service for the shape a picture is about to be shown in.
+ *
+ * An activity stores one address, made for link previews and wide. Filling a
+ * tall phone screen with that would blow up a thin slice of it. Pictures from
+ * anywhere else, such as a host's own upload, are left as they are.
+ */
+export const pictureFor = (url: string, shape: 'tall' | 'wide' | 'small'): string => {
+  if (!url.startsWith(UNSPLASH)) return url;
+  const size = { tall: 'w=1000&h=1700', wide: 'w=1200&h=800', small: 'w=240&h=240' }[shape];
+  return `${url.split('?')[0]}?${size}&fit=crop&auto=format&q=75`;
+};
+
 export const COVERS: Cover[] = [
   { id: 'photo-1470225620780-dba8ba36b745', category: 'music', label: 'DJ decks at night' },
   { id: 'photo-1514525253161-7a46d19cd819', category: 'music', label: 'Concert crowd and lights' },

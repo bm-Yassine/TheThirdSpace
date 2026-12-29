@@ -1,7 +1,7 @@
 {
   "name": "The Third Space",
   "short_name": "Third Space",
-  "description": "Find what is happening around you — and the people doing it.",
+  "description": "Find what is happening around you, and the people doing it.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

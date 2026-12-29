@@ -1,6 +1,4 @@
 import { dataService } from '../Backend/firebase';
-import { mockEvents } from './events';
-import { USE_MOCK_EVENTS } from './config';
 import { byStartAscending, isUpcoming } from './eventTime';
 import { withTimeout } from './async';
 import type { Event } from './types';
@@ -10,45 +8,24 @@ const CACHE_TTL_MS = 2 * 60 * 1000;
 let cachedEvents: Event[] | null = null;
 let cachedAt = 0;
 
-const toOrganizerUid = (name?: string | null) => {
-  const normalized = (name || 'organizer')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
-  return `mock-organizer-${normalized || 'user'}`;
-};
-
 const normalizeEvent = (event: any): Event => ({
   ...event,
   organizer: {
-    uid: event.organizer?.uid || event.createdBy || toOrganizerUid(event.organizer?.name),
-    name: event.organizer?.name || 'Unknown Organizer',
-    avatar: event.organizer?.avatar || '👤',
+    uid: event.organizer?.uid || event.createdBy,
+    name: event.organizer?.name || 'Someone',
     photoURL: event.organizer?.photoURL || null,
   },
-  imageUrl:
-    event.imageUrl ||
-    'https://images.unsplash.com/photo-1528605248644-14dd04022da1?w=400&h=800&fit=crop',
 });
 
-const mergeWithMockEvents = (dbEvents: Event[], maxItems: number) => {
-  if (!USE_MOCK_EVENTS) return dbEvents.slice(0, maxItems);
-
-  const dbIds = new Set(dbEvents.map((e) => String(e.id)));
-  const mockOnly = mockEvents
-    .filter((e) => !dbIds.has(String(e.id)))
-    .map((event) => normalizeEvent(event));
-  return [...dbEvents, ...mockOnly].slice(0, maxItems);
-};
-
 /**
- * The discovery feed only ever shows events you can still attend, soonest
- * first. Finished events stay reachable by id (profile history, ratings) but
- * are never scrolled past in Discover.
+ * The feed only ever shows activities you can still go to, soonest first.
+ * Finished ones stay reachable by id (history, ratings) but are never scrolled
+ * past. Anything that is not plainly active is left out: cancelled by its host,
+ * or taken down.
  */
 const prepareFeed = (events: Event[], maxItems: number) =>
   events
-    .filter((event) => (event as any).status !== 'cancelled')
+    .filter((event) => (event.status ?? 'active') === 'active')
     .filter((event) => {
       const organizerUid = (event as any).createdBy || event.organizer?.uid;
       return !organizerUid || !blockedUserIds.has(organizerUid);
@@ -97,8 +74,8 @@ export async function preloadEventFeed(
   options?: { force?: boolean; limit?: number; maxItems?: number }
 ): Promise<Event[]> {
   const force = options?.force ?? false;
-  const limit = options?.limit ?? 30;
-  const maxItems = options?.maxItems ?? 30;
+  const limit = options?.limit ?? 60;
+  const maxItems = options?.maxItems ?? 60;
 
   const isFresh = cachedEvents && Date.now() - cachedAt < CACHE_TTL_MS;
   if (!force && isFresh && cachedEvents) {
@@ -106,9 +83,9 @@ export async function preloadEventFeed(
   }
 
   try {
-    const fetchedEvents = (await withTimeout(dataService.getEvents({ limit }))) as Event[];
+    const fetchedEvents = (await withTimeout(dataService.getUpcomingEvents(limit))) as Event[];
     const normalized = fetchedEvents.map(normalizeEvent);
-    const combined = prepareFeed(mergeWithMockEvents(normalized, maxItems), maxItems);
+    const combined = prepareFeed(normalized, maxItems);
     cachedEvents = combined;
     cachedAt = Date.now();
     lastError = null;
@@ -117,12 +94,8 @@ export async function preloadEventFeed(
     lastError = error instanceof Error ? error : new Error('Could not load events');
     if (cachedEvents) return cachedEvents;
 
-    // A failed fetch must not silently substitute seed data in production.
-    const fallback = USE_MOCK_EVENTS
-      ? prepareFeed(mockEvents.map((event) => normalizeEvent(event)), maxItems)
-      : [];
-    cachedEvents = fallback;
-    cachedAt = Date.now();
-    return fallback;
+    // Not cached: the next screen that asks should try again, not be told the
+    // city is empty for the next two minutes.
+    return [];
   }
 }
