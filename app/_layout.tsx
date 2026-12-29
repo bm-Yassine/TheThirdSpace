@@ -1,10 +1,7 @@
-import 'react-native-reanimated';
-
 import React, { useEffect, useMemo } from 'react';
 import { DarkTheme, DefaultTheme, ThemeProvider, type Theme } from '@react-navigation/native';
 import { Stack, useGlobalSearchParams, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import AlertHost from '../components/AlertHost';
@@ -56,7 +53,7 @@ export default function RootLayout() {
   }, [scheme]);
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <>
       <PageTitle />
       <SafeAreaProvider>
         <AuthProvider>
@@ -92,6 +89,6 @@ export default function RootLayout() {
           </UnreadChatsProvider>
         </AuthProvider>
       </SafeAreaProvider>
-    </GestureHandlerRootView>
+    </>
   );
 }

@@ -119,7 +119,7 @@ export default function RatingScreen() {
       </Screen>
     );
   }
-  if (state === 'done') return <Afterwards stamps={stamps} justDone={String(event.id)} />;
+  if (state === 'done') return <Afterwards stamps={stamps} justDone={String(event.id)} said={Object.keys(said).length > 0} />;
 
   const person = people[at];
   const answer = said[person.uid] ?? {};
@@ -232,7 +232,7 @@ const stampsFrom = async (uid: string, eventId: string): Promise<Stamp[]> => {
 };
 
 /** Thank you, anything earned, and the next thing worth going to. */
-function Afterwards({ stamps, justDone }: { stamps: Stamp[]; justDone: string }) {
+function Afterwards({ stamps, justDone, said }: { stamps: Stamp[]; justDone: string; said: boolean }) {
   const { profile } = useAuth();
   const { events } = useEventFeed();
   const { standing } = usePlaces();
@@ -255,9 +255,9 @@ function Afterwards({ stamps, justDone }: { stamps: Stamp[]; justDone: string })
       <Enter style={styles.thanks}>
         <Mark size={88} breathing />
         <Text accessibilityRole="header" style={[Type.hero, { color: Color.text, textAlign: 'center' }]}>
-          Passed on
+          {said ? 'Passed on' : 'All done'}
         </Text>
-        <Text style={[Type.body, { color: Color.text2, textAlign: 'center' }]}>They’ll see it on their profile.</Text>
+        <Text style={[Type.body, { color: Color.text2, textAlign: 'center' }]}>{said ? 'They’ll see it on their profile.' : 'We won’t ask about this one again.'}</Text>
       </Enter>
       {stamps.length > 0 && (
         <Enter index={2} style={{ gap: 12 }}>

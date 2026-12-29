@@ -1001,8 +1001,6 @@ const firestoreDataService = {
   ) {
     const user = auth.currentUser;
     if (!user) throw new Error('User not authenticated');
-    if (entries.length === 0) return;
-
     const eventSnap = await getDoc(doc(db, 'events', eventId));
     const eventTitle = eventSnap.exists() ? (eventSnap.data() as any).title : undefined;
 
@@ -1026,13 +1024,12 @@ const firestoreDataService = {
       })
     );
 
-    // Mark the event rated for this user so the prompt stops reappearing.
+    // Skipping everyone is an answer too: mark it either way, so we stop asking.
     await setDoc(
       doc(db, 'users', user.uid, 'ratedEvents', eventId),
       { eventId, ratedAt: new Date() },
       { merge: true }
     );
-
   },
 
   /**
