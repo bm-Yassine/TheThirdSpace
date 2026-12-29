@@ -27,11 +27,17 @@ import { notify, type Notice } from './_notify';
  * counters on the activity, and the person's own copy of the row.
  */
 
-/** Something the person can be told, with the status code to say it with. */
+/**
+ * Something the person can be told, with the status code to say it with.
+ *
+ * Not called `code`: Firestore reads that on anything thrown inside a
+ * transaction, takes 409 for "someone else is writing", and tries again for
+ * three minutes before passing the refusal on.
+ */
 export class Refusal extends Error {
   constructor(
     message: string,
-    readonly code = 400
+    readonly httpStatus = 400
   ) {
     super(message);
   }

@@ -14,14 +14,18 @@ export const ensureConfirmedEmail = async (toDoWhat: string): Promise<boolean> =
   const user = auth.currentUser;
   if (!user) return false;
 
-  if (!user.emailVerified) {
-    // The link is usually opened in another tab, which this one knows nothing
-    // about until it asks.
-    await user.reload().catch(() => undefined);
-    // The proof the rules read is in the token, and that has to be renewed too.
-    if (auth.currentUser?.emailVerified) await auth.currentUser.getIdToken(true).catch(() => undefined);
+  // The link is usually opened in another tab, which this one knows nothing
+  // about until it asks.
+  if (!user.emailVerified) await user.reload().catch(() => undefined);
+
+  if (auth.currentUser?.emailVerified) {
+    // The proof the rules read is in the token, which lasts an hour. Opening
+    // the app again refreshes the account but keeps the old token, so someone
+    // who had just confirmed was told no by the database.
+    const proof = await auth.currentUser.getIdTokenResult().catch(() => null);
+    if (proof?.claims.email_verified !== true) await auth.currentUser.getIdToken(true).catch(() => undefined);
+    return true;
   }
-  if (auth.currentUser?.emailVerified) return true;
 
   showAlert(
     'Confirm your email first',

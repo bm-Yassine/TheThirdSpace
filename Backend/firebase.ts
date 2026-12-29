@@ -3,6 +3,7 @@ import 'react-native-get-random-values';
 import { Platform } from 'react-native';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
+  connectAuthEmulator,
   getAuth,
   initializeAuth,
   type Auth,
@@ -27,6 +28,7 @@ try {
   getReactNativePersistence = undefined;
 }
 import {
+  connectFirestoreEmulator,
   getFirestore,
   initializeFirestore,
   collection,
@@ -46,10 +48,10 @@ import {
   type DocumentData,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
+import { connectStorageEmulator, getStorage } from 'firebase/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isUnread } from '../lib/unread';
-import { DEMO_MODE, PAYMENTS_API_BASE_URL } from '../lib/config';
+import { DEMO_MODE, LOCAL_PROJECT, PAYMENTS_API_BASE_URL } from '../lib/config';
 import type { ModerationAction, ModerationQueue } from '../lib/moderation';
 import type { Personality } from '../lib/personality';
 import { demoService } from '../lib/demoService';
@@ -89,10 +91,9 @@ const firebaseConfig = {
     'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN',
     process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN
   ),
-  projectId: readConfigValue(
-    'EXPO_PUBLIC_FIREBASE_PROJECT_ID',
-    process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID
-  ),
+  projectId:
+    LOCAL_PROJECT ??
+    readConfigValue('EXPO_PUBLIC_FIREBASE_PROJECT_ID', process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID),
   storageBucket: readConfigValue(
     'EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET',
     process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET
@@ -112,6 +113,7 @@ export const googleClientIds = {
 };
 
 // Initialize Firebase
+const firstTime = !getApps().length;
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 // Analytics is web-only, skip in React Native
@@ -144,6 +146,14 @@ const openDatabase = () => {
 
 export const db = openDatabase();
 export const storage = getStorage(app);
+
+// `npm run local`: everything on this machine, under a project that exists
+// nowhere else. Firebase never sends a "demo-" project over the network.
+if (LOCAL_PROJECT && firstTime) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+}
 export { auth };
 
 // Authentication functions

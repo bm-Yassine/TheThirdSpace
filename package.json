@@ -9,6 +9,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "test": "tsx --test lib/__tests__/*.test.ts",
+    "test:local": "bash local/run.sh test",
+    "local": "bash local/run.sh site",
     "typecheck": "tsc --noEmit",
     "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes,storage",
     "add-track": "node scripts/add-music-track.mjs"

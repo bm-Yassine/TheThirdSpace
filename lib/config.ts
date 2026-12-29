@@ -6,6 +6,13 @@
  */
 export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 
+/**
+ * Set by `npm run local`, never in Vercel: the app against a throwaway database
+ * on this machine, with the real rules and the real server code.
+ */
+export const LOCAL_PROJECT =
+  process.env.EXPO_PUBLIC_LOCAL_DATABASE === 'true' ? 'demo-thirdspace' : null;
+
 /** Stripe publishable key; when absent the payment screen runs in demo mode. */
 export const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
 

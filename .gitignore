@@ -53,3 +53,9 @@ yarn-error.*
 
 # Scaffolding left by `npm run reset-project`
 app-example
+
+# The local copy of the site (npm run local)
+.local/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

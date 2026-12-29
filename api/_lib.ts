@@ -41,7 +41,11 @@ export const paymentFrom = (session: Stripe.Checkout.Session): Payment | null =>
  * being pasted into an environment variable field.
  */
 export const getAdminDb = () => {
-  if (!getApps().length) {
+  if (!getApps().length && process.env.FIRESTORE_EMULATOR_HOST) {
+    // A throwaway database on this machine (`npm run local`). It has no
+    // secrets to ask for, and Vercel never sets this.
+    initializeApp({ projectId: process.env.GCLOUD_PROJECT });
+  } else if (!getApps().length) {
     const encoded = process.env.FIREBASE_SERVICE_ACCOUNT_B64;
     if (!encoded) throw new Error('FIREBASE_SERVICE_ACCOUNT_B64 is not configured');
 
@@ -91,7 +95,7 @@ export const requireUser = async (authorizationHeader?: string) => {
  * it is; anything else is logged here and described only in general terms.
  */
 export const sendError = (response: VercelResponse, error: unknown, where: string) => {
-  if (error instanceof Refusal) return response.status(error.code).json({ error: error.message });
+  if (error instanceof Refusal) return response.status(error.httpStatus).json({ error: error.message });
   if (error instanceof SignInNeeded) return response.status(401).json({ error: error.message });
   console.error(`${where} failed:`, error);
   return response.status(500).json({ error: 'Something went wrong on our side. Try again.' });

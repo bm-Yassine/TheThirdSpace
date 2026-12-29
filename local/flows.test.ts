@@ -1,0 +1,461 @@
+import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
+import { after, before, describe, it } from 'node:test';
+
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { getAuth } from 'firebase-admin/auth';
+import Stripe from 'stripe';
+
+import {
+  API_PORT, PASSWORD, as, auth, authService, callApi, dataService, emailOf, getAdminDb, inHours,
+  openConfirmationLink, plan, signUp, storage, uids, wipe,
+} from './client';
+import { startServer } from './server';
+
+/**
+ * Every journey through the app, start to finish, as the people making it.
+ * Each step is a call the screens make.
+ */
+
+const SITE = `http://127.0.0.1:${API_PORT}`;
+/** Emails that would have been sent, caught on their way out. */
+const mail: { to: string[]; subject: string; html: string }[] = [];
+const mailTo = (name: string) => mail.filter((message) => message.to[0] === emailOf(name));
+
+let server: Server;
+const realFetch = globalThis.fetch;
+
+before(async () => {
+  await wipe();
+  server = await startServer(API_PORT);
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input?.url ?? input);
+    if (url.startsWith('https://api.resend.com/')) {
+      mail.push(...JSON.parse(init.body));
+      return new Response('{}', { status: 200 });
+    }
+    if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) throw new Error(`A test tried to reach ${url}`);
+    return realFetch(input, init);
+  }) as typeof fetch;
+  process.env.RESEND_API_KEY = 'local-only';
+});
+after(() => {
+  globalThis.fetch = realFetch;
+  server.close();
+});
+
+const eventRow = async (id: string) => (await getAdminDb().collection('events').doc(id).get()).data() as any;
+const counts = async (id: string) => {
+  const { attendees, pendingCount, waitlistCount } = await eventRow(id);
+  return { in: attendees, asked: pendingCount, waiting: waitlistCount };
+};
+const notices = async (name: string) =>
+  (await getAdminDb().collection('users').doc(uids[name]).collection('notifications').get()).docs.map(
+    (doc) => (doc.data() as any).kind as string
+  );
+/** Time passes: the activity is over. */
+const finish = (id: string) =>
+  getAdminDb().collection('events').doc(id).update({ startsAt: inHours(-5), endsAt: inHours(-3) });
+const refused = (promise: Promise<unknown>, words?: RegExp) =>
+  assert.rejects(promise, (error: any) => (words ? words.test(error.message) : true));
+
+describe('an account', () => {
+  it('signs up, gets a profile without the address in it, and a confirmation email', async () => {
+    const uid = await signUp('Hana', { confirmed: false });
+    const profile = await dataService.getUserProfile(uid);
+    assert.equal(profile?.displayName, 'Hana');
+    assert.equal('email' in profile!, false);
+  });
+
+  it('saves what onboarding asks', async () => {
+    await dataService.updateUserProfile(uids.Hana, { interests: ['Cooking'], bio: 'Cooks for strangers.' });
+    assert.deepEqual((await dataService.getUserProfile(uids.Hana))?.interests, ['Cooking']);
+  });
+
+  it('cannot host before confirming its address', async () => {
+    await refused(dataService.createEvent(plan('Too soon')), /permission/i);
+  });
+
+  it('can host straight after confirming, on a page opened from the link', async () => {
+    await openConfirmationLink('Hana');
+    // Opening the app again reads the account afresh, but keeps the old proof.
+    await authService.refreshUser();
+    assert.equal(auth.currentUser?.emailVerified, true);
+    const { ensureConfirmedEmail } = require('../lib/confirmEmail') as typeof import('../lib/confirmEmail');
+    assert.equal(await ensureConfirmedEmail('host'), true);
+    assert.ok(await dataService.createEvent(plan('First try')));
+  });
+
+  it('is refused with a wrong password', async () => {
+    await refused(authService.signIn(emailOf('Hana'), 'wrong'));
+    await as('Hana');
+  });
+});
+
+describe('an activity', () => {
+  let supper = '';
+  before(async () => {
+    for (const name of ['Ali', 'Bea', 'Cleo', 'Dov']) await signUp(name);
+    await as('Hana');
+    supper = await dataService.createEvent(plan('Supper club', { maxAttendees: 2 }));
+  });
+
+  it('shows up for someone with no account', async () => {
+    await as(null);
+    const found = (await dataService.getUpcomingEvents()) as any[];
+    assert.ok(found.some((event) => event.id === supper));
+    assert.equal(((await dataService.getEvent(supper)) as any).title, 'Supper club');
+  });
+
+  it('is on its host’s own list', async () => {
+    await as('Hana');
+    assert.ok(((await dataService.getCurrentUserCreatedEvents()) as any[]).some((event) => event.id === supper));
+  });
+
+  it('can be saved and unsaved', async () => {
+    await as('Ali');
+    await dataService.addToFavorites(supper);
+    assert.deepEqual(await dataService.getUserFavorites(), [supper]);
+    await dataService.removeFromFavorites(supper);
+    assert.equal(await dataService.isFavorite(supper), false);
+  });
+
+  it('takes people until it is full, then starts a waitlist', async () => {
+    const outcomes = [];
+    for (const name of ['Ali', 'Bea', 'Cleo', 'Dov']) {
+      await as(name);
+      outcomes.push((await dataService.joinEvent(supper)).status);
+    }
+    assert.deepEqual(outcomes, ['confirmed', 'confirmed', 'waitlisted', 'waitlisted']);
+    assert.deepEqual(await counts(supper), { in: 2, asked: 0, waiting: 2 });
+  });
+
+  it('changes nothing when someone presses join twice', async () => {
+    await as('Ali');
+    assert.equal((await dataService.joinEvent(supper)).status, 'confirmed');
+    assert.deepEqual(await counts(supper), { in: 2, asked: 0, waiting: 2 });
+  });
+
+  it('gives a freed place to whoever waited longest, and tells them', async () => {
+    await as('Ali');
+    await dataService.leaveEvent(supper);
+    await as('Cleo');
+    assert.equal((await dataService.getUserCommitment(supper))?.status, 'confirmed');
+    assert.ok((await notices('Cleo')).includes('waitlist_promoted'));
+    assert.equal(mailTo('Cleo').length, 1);
+    assert.deepEqual(await counts(supper), { in: 2, asked: 0, waiting: 1 });
+  });
+
+  it('lets the next person in when the host adds a place', async () => {
+    await as('Hana');
+    await dataService.updateEvent(supper, { maxAttendees: 3 });
+    assert.deepEqual(await counts(supper), { in: 3, asked: 0, waiting: 0 });
+  });
+
+  it('tells everyone when it moves, once, and nobody when only the words change', async () => {
+    const before = (await notices('Bea')).length;
+    await dataService.updateEvent(supper, { description: 'Better words.' });
+    assert.equal((await notices('Bea')).length, before);
+    await dataService.updateEvent(supper, { location: 'Another café', startsAt: inHours(50) });
+    await dataService.updateEvent(supper, { location: 'Another café' });
+    assert.equal((await notices('Bea')).filter((kind) => kind === 'event_updated').length, 1);
+  });
+
+  it('empties a field the host cleared', async () => {
+    await dataService.updateEvent(supper, { music: { title: 'Song', uri: 'https://example.test/a.mp3' } });
+    await dataService.updateEvent(supper, { music: undefined });
+    assert.equal('music' in (await eventRow(supper)), false);
+  });
+
+  it('can be called off and put back on, with everyone’s place intact', async () => {
+    await dataService.cancelEvent(supper, 'The oven died');
+    await as('Bea');
+    assert.equal((await dataService.getUserCommitment(supper))?.status, 'declined');
+    await refused(dataService.joinEvent(supper), /cancelled/);
+    await as('Hana');
+    await dataService.reopenEvent(supper);
+    await as('Bea');
+    assert.equal((await dataService.getUserCommitment(supper))?.status, 'confirmed');
+  });
+
+  it('previews as itself when its link is shared', async () => {
+    const page = await (await realFetch(`${SITE}/e/${supper}`)).text();
+    assert.match(page, /og:title" content="Supper club/);
+  });
+});
+
+describe('an activity where the host chooses', () => {
+  let dinner = '';
+  before(async () => {
+    await as('Hana');
+    dinner = await dataService.createEvent(plan('Small dinner', { requiresApproval: true }));
+  });
+
+  it('keeps people waiting for an answer, and tells the host', async () => {
+    for (const name of ['Ali', 'Bea']) {
+      await as(name);
+      assert.deepEqual(await dataService.joinEvent(dinner), { status: 'pending', reason: 'approval' });
+    }
+    assert.deepEqual(await counts(dinner), { in: 0, asked: 2, waiting: 0 });
+    assert.ok((await notices('Hana')).includes('request_received'));
+  });
+
+  it('passes on the answers', async () => {
+    await as('Hana');
+    assert.equal((await dataService.getEventParticipants(dinner)).length, 2);
+    await dataService.approveParticipant(dinner, uids.Ali);
+    await dataService.declineParticipant(dinner, uids.Bea);
+    assert.deepEqual(await counts(dinner), { in: 1, asked: 0, waiting: 0 });
+    assert.ok((await notices('Ali')).includes('request_approved'));
+    assert.ok((await notices('Bea')).includes('request_declined'));
+  });
+
+  it('only listens to its own host', async () => {
+    await as('Bea');
+    await refused(dataService.approveParticipant(dinner, uids.Bea), /Only the host/);
+    await refused(dataService.cancelEvent(dinner), /Only the host/);
+  });
+});
+
+describe('a conversation', () => {
+  let thread = '';
+
+  it('starts, arrives, and shows as unread until opened', async () => {
+    await as('Ali');
+    thread = await dataService.getOrCreateConversation(uids.Hana);
+    await dataService.sendMessage(thread, 'Can I bring wine?');
+    await as('Hana');
+    const [first] = await dataService.getUserConversations();
+    assert.equal(first.otherUserName, 'Ali');
+    assert.equal(first.unread, true);
+    assert.equal((await dataService.getConversationMessages(thread))[0].text, 'Can I bring wine?');
+    await dataService.markConversationRead(thread);
+    assert.equal((await dataService.getUserConversations())[0].unread, false);
+  });
+
+  it('is the same thread from the other side', async () => {
+    assert.equal(await dataService.getOrCreateConversation(uids.Ali), thread);
+    await dataService.sendMessage(thread, 'Please do.');
+  });
+
+  it('delivers messages live', async () => {
+    const seen = await new Promise<string[]>((resolve, reject) => {
+      const stop = dataService.subscribeToConversationMessages(
+        thread,
+        (messages) => {
+          if (messages.length < 3) return;
+          stop();
+          resolve(messages.map((message) => message.text));
+        },
+        reject
+      );
+      dataService.sendMessage(thread, 'Red, if you can.').catch(reject);
+    });
+    assert.deepEqual(seen, ['Can I bring wine?', 'Please do.', 'Red, if you can.']);
+  });
+
+  it('emails once per silence, not once per message', async () => {
+    const before = mailTo('Ali').length;
+    await callApi('/notify-message', { conversationId: thread });
+    await callApi('/notify-message', { conversationId: thread });
+    assert.ok(mailTo('Ali').length - before <= 1);
+  });
+});
+
+describe('afterwards', () => {
+  let walk = '';
+  before(async () => {
+    await as('Hana');
+    walk = await dataService.createEvent(plan('Sunday walk'));
+    for (const name of ['Ali', 'Bea']) {
+      await as(name);
+      await dataService.joinEvent(walk);
+    }
+    await finish(walk);
+  });
+
+  it('asks both sides to rate', async () => {
+    await as('Ali');
+    assert.ok((await dataService.getEventsAwaitingRating()).some(({ event }) => event.id === walk));
+    await as('Hana');
+    assert.ok((await dataService.getEventsAwaitingRating()).some(({ event, role }) => event.id === walk && role === 'organizer'));
+  });
+
+  it('takes ratings in both directions, and stops asking', async () => {
+    await as('Ali');
+    await dataService.submitRatings(walk, [
+      { rateeUid: uids.Hana, rateeRole: 'organizer', qualityId: 'welcoming', qualityLabel: 'Very welcoming', stars: 5 },
+    ]);
+    assert.equal(await dataService.hasRatedEvent(walk), true);
+    await as('Hana');
+    await dataService.submitRatings(walk, [
+      { rateeUid: uids.Ali, rateeRole: 'attendee', qualityId: 'engaged', qualityLabel: 'Really there', stars: 4 },
+    ]);
+    assert.deepEqual(await dataService.getReputation(uids.Hana), {
+      ratingCount: 1, averageStars: 5, qualityCounts: { 'Very welcoming': 1 },
+    });
+    assert.equal((await dataService.getReputation(uids.Ali)).averageStars, 4);
+  });
+
+  it('goes into everyone’s history, for others to see', async () => {
+    await as('Cleo');
+    assert.deepEqual(((await dataService.getAttendedEvents(uids.Ali)) as any[]).map((event) => event.id), [walk]);
+  });
+});
+
+describe('uploads', () => {
+  const picture = new Blob([new Uint8Array(200)], { type: 'image/jpeg' });
+
+  it('accepts a photo in your own folder and shows it to anyone', async () => {
+    await as('Hana');
+    const at = ref(storage, `events/${uids.Hana}/a.jpg`);
+    await uploadBytes(at, picture);
+    assert.equal((await realFetch(await getDownloadURL(at))).status, 200);
+    await uploadBytes(ref(storage, `avatars/${uids.Hana}/a.jpg`), picture);
+    await uploadBytes(ref(storage, `audio/${uids.Hana}/a.mp3`), new Blob(['a'], { type: 'audio/mpeg' }));
+  });
+
+  it('refuses someone else’s folder, other kinds of file, and strangers', async () => {
+    await refused(uploadBytes(ref(storage, `events/${uids.Ali}/a.jpg`), picture));
+    await refused(uploadBytes(ref(storage, `events/${uids.Hana}/a.html`), new Blob(['<b>'], { type: 'text/html' })));
+    await refused(uploadBytes(ref(storage, `avatars/${uids.Hana}/big.jpg`), new Blob([new Uint8Array(6 * 1024 * 1024)], { type: 'image/jpeg' })));
+    await as(null);
+    await refused(uploadBytes(ref(storage, `events/${uids.Hana}/b.jpg`), picture));
+  });
+});
+
+describe('moderation', () => {
+  let bad = '';
+  before(async () => {
+    await signUp('Mod');
+    await signUp('Rude');
+    bad = await dataService.createEvent(plan('Bad idea'));
+    await as('Bea');
+    await dataService.joinEvent(bad);
+    await dataService.reportContent({ targetType: 'event', targetId: bad, reason: 'Unsafe' });
+    await dataService.reportContent({ targetType: 'user', targetId: uids.Rude, reason: 'Harassment' });
+  });
+
+  it('is closed to everyone else', async () => {
+    await refused(dataService.moderate('list'), /only for moderators/);
+  });
+
+  it('shows what was reported, takes it down, and puts it back', async () => {
+    await as('Mod');
+    assert.equal((await dataService.moderate('list')).reported.length, 2);
+    const queue = await dataService.moderate('takeDown', bad);
+    assert.equal(queue.reported.length, 1);
+    assert.equal((await eventRow(bad)).status, 'removed');
+    assert.ok((await notices('Bea')).includes('event_removed'));
+    await dataService.moderate('putBack', bad);
+    assert.equal((await eventRow(bad)).status, 'active');
+  });
+
+  it('stops a suspended account from hosting, joining and writing, until let back', async () => {
+    await as('Rude');
+    const thread = await dataService.getOrCreateConversation(uids.Bea);
+    await as('Mod');
+    await dataService.moderate('suspend', uids.Rude);
+    await as('Hana');
+    const open = await dataService.createEvent(plan('Open to all'));
+    await as('Rude');
+    await refused(dataService.createEvent(plan('Again')), /permission/i);
+    await refused(dataService.joinEvent(open), /can’t join/);
+    await refused(dataService.sendMessage(thread, 'Hello'), /permission/i);
+    await as('Mod');
+    await dataService.moderate('letBack', uids.Rude);
+    await as('Rude');
+    assert.equal((await dataService.joinEvent(open)).status, 'confirmed');
+  });
+});
+
+describe('money', () => {
+  const paidFor = async (eventId: string, uid: string, id: string) => {
+    const payload = JSON.stringify({
+      id: `evt_${id}`, object: 'event', type: 'checkout.session.completed',
+      data: { object: { id, object: 'checkout.session', payment_status: 'paid', amount_total: 1200, currency: 'eur', payment_intent: 'pi_1', metadata: { eventId, uid } } },
+    });
+    const stripe = new Stripe('sk_test_local_only');
+    const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: 'whsec_local_only' });
+    return realFetch(`${SITE}/api/stripe-webhook`, { method: 'POST', body: payload, headers: { 'stripe-signature': signature } });
+  };
+
+  it('gives the place when Stripe says it was paid, counts it once, and owes it back when called off', async () => {
+    const made = await getAdminDb().collection('events').add({
+      ...JSON.parse(JSON.stringify(plan('Tasting', { cost: 12, organizer: { uid: uids.Hana, name: 'Hana' } }))),
+      createdBy: uids.Hana, status: 'active', attendees: 0, pendingCount: 0, waitlistCount: 0, endsAt: inHours(50),
+    });
+    await as('Dov');
+    assert.deepEqual(await dataService.joinEvent(made.id), { status: 'pending', reason: 'payment' });
+    assert.equal((await paidFor(made.id, uids.Dov, 'cs_test_1')).status, 200);
+    assert.equal((await paidFor(made.id, uids.Dov, 'cs_test_1')).status, 200);
+    assert.equal((await dataService.getUserCommitment(made.id))?.status, 'confirmed');
+    assert.equal((await counts(made.id)).in, 1);
+
+    await as('Hana');
+    await dataService.cancelEvent(made.id);
+    await as('Mod');
+    const { refunds } = await dataService.moderate('list');
+    assert.deepEqual(refunds.map(({ amount, who }) => ({ amount, who })), [{ amount: 12, who: 'Dov' }]);
+    assert.equal((await dataService.moderate('refunded', 'cs_test_1')).refunds.length, 0);
+  });
+
+  it('ignores a message Stripe did not sign', async () => {
+    const answer = await realFetch(`${SITE}/api/stripe-webhook`, { method: 'POST', body: '{}', headers: { 'stripe-signature': 't=1,v1=no' } });
+    assert.equal(answer.status, 400);
+  });
+});
+
+describe('the daily job', () => {
+  const run = (secret: string) => realFetch(`${SITE}/api/daily`, { headers: { Authorization: `Bearer ${secret}` } });
+
+  it('is refused without its secret', async () => {
+    assert.equal((await run('guess')).status, 401);
+  });
+
+  it('runs clean, and says nothing twice', async () => {
+    await as('Hana');
+    await dataService.createEvent(plan('Soon', { startsAt: inHours(3) }));
+    const first = await run('local-only');
+    assert.equal(first.status, 200, await first.clone().text());
+    const reminders = (await notices('Hana')).filter((kind) => kind === 'event_reminder').length;
+    await run('local-only');
+    assert.equal((await notices('Hana')).filter((kind) => kind === 'event_reminder').length, reminders);
+  });
+
+  it('stops emailing whoever pressed the link in one', async () => {
+    const link = mail.map((message) => /https:\/\/[^"]*\/api\/emails\?[^"]*/.exec(message.html)?.[0]).find(Boolean)!;
+    const { search } = new URL(link.replace(/&amp;/g, '&'));
+    assert.equal((await realFetch(`${SITE}/api/emails${search}`)).status, 200);
+    assert.equal((await realFetch(`${SITE}/api/emails${search}`, { method: 'POST' })).status, 200);
+    const uid = new URLSearchParams(search).get('u')!;
+    const settings = await getAdminDb().doc(`users/${uid}/private/settings`).get();
+    assert.equal((settings.data() as any).email.reminders, false);
+  });
+});
+
+describe('leaving for good', () => {
+  it('removes the person, their files and their activities, and frees their places', async () => {
+    await as('Bea');
+    const picnic = await dataService.createEvent(plan('Picnic', { maxAttendees: 1 }));
+    await as('Hana');
+    await dataService.joinEvent(picnic);
+    await as('Cleo');
+    await dataService.joinEvent(picnic);
+
+    await as('Hana');
+    await authService.reauthenticate(PASSWORD);
+    await dataService.deleteAccountAndData();
+
+    const db = getAdminDb();
+    assert.equal((await db.doc(`users/${uids.Hana}`).get()).exists, false);
+    assert.equal((await db.collection('events').where('createdBy', '==', uids.Hana).get()).size, 0);
+    assert.equal((await db.collection('ratings').where('rateeUid', '==', uids.Hana).get()).size, 0);
+    await refused(getAuth().getUser(uids.Hana));
+    await as('Cleo');
+    assert.equal((await dataService.getUserCommitment(picnic))?.status, 'confirmed');
+    await as('Ali');
+    assert.equal((await dataService.getUserConversations())[0].otherUserName, 'Deleted account');
+    await refused(getDownloadURL(ref(storage, `events/${uids.Hana}/a.jpg`)));
+  });
+});

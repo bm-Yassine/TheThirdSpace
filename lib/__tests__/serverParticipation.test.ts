@@ -54,7 +54,9 @@ const pay = (db: any, payerUid: string, id = `cs_${payerUid}`) =>
 const refuses = (run: Promise<unknown>, code: number, message: RegExp) =>
   assert.rejects(run, (error: any) => {
     assert.ok(error instanceof Refusal, `expected a Refusal, got ${error}`);
-    assert.equal(error.code, code);
+    assert.equal(error.httpStatus, code);
+    // Firestore would retry it: see Refusal.
+    assert.equal('code' in error, false);
     assert.match(error.message, message);
     return true;
   });
