@@ -89,14 +89,14 @@ export default function ActivityScreen() {
 
   if (initializing || loading || settling) {
     return (
-      <View style={styles.wait}>
+      <View role="main" style={styles.wait}>
         <Loading label={settling ? 'Confirming your payment' : undefined} />
       </View>
     );
   }
   if (!event || event.status === 'removed') {
     return (
-      <View style={styles.wait}>
+      <View role="main" style={styles.wait}>
         <Empty
           icon="compass"
           title="This one’s gone"

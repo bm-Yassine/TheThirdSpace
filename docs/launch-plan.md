@@ -3,90 +3,85 @@
 Written 16 November 2026 from an audit of the code, the live site and every
 screen. This is the working document: phases get ticked off here as they land.
 
-**Where it stands in one paragraph.** The logic of the app is largely built and
-unit-tested (222 tests), and the deploy pipeline works. What it is not yet is
-*proven* or *finished-looking*: every signed-in flow has only ever been run
-against fake data, production has no events in it, the screens speak three
-different visual languages, and a handful of things you asked for (six-second
-swap, weather, personality, sorting, rewards, other people's history) are
-missing or half-wired. There are also a few problems that would matter on day
-one of a public launch that were not on your list.
+**Where it stands, 29 December 2026.** Everything you asked for and every extra
+you approved is built. All screens have been looked at in demo mode, light and
+dark, and 359 tests pass. What is missing is proof against the real thing: the
+new security rules have never run, no signed-in flow has touched the real
+database, and no real email has been sent. That needs the steps in section 6.
 
 ---
 
-## 1. What the app will do at launch
+## 1. What the app does
 
-Status key: **Works** = built and verified · **Finish** = built, needs the work
-named · **New** = you asked for it, not built yet · **Extra** = my suggestion,
-not built unless you approve it (section 5).
+**Built** = done, tested or checked in demo mode. Nothing here is proven on the
+live site yet; that is Phase 0 and the last part of Phase 5.
 
 ### Looking around (no account needed)
 
 | Functionality | Status |
 |---|---|
-| **Activity view** — one activity fills the screen, with its photo or video and its song | Works |
-| Swaps to the next activity every 6 seconds, the song changing with it; visible timer; hold to pause; tap for sound | New (7s today, no timer, whole track loops) |
-| Ordered for *you*: interests, distance, timing, how full it is, organizer reputation, price | Works |
-| …and by weather and by personality | New |
-| Each activity says why it was picked ("Matches your interest in…") | Works |
-| **Cards view** — blurred-background cards, search, filters (type, date, price, distance) | Works |
-| Sort by soonest / nearest / price / popular | New |
-| **Map view** — activities on a map, "near me" | Works |
-| **Activity page** — background, soundtrack with credit, details, organizer, who is going | Works |
-| Share link that previews as that activity | Works |
+| **Activity view**: one activity fills the screen with its photo or video, and swaps every 6 seconds together with its song. Hold or pause to stop, swipe to move, tap for sound | Built |
+| Ordered by interests, distance, personality, timing, weather, people you've met, how full it is, the host's reputation, price and novelty. Says why each one is there | Built |
+| **Cards**: blurred backgrounds, search, filters, and sorting by soonest, nearest, price or popular | Built |
+| **Map** with "near me" | Built |
+| **Activity page**: song with its credit, forecast for outdoor things, host, who is going | Built |
+| Share link that previews as that activity | Built |
 
 ### Account
 
 | Functionality | Status |
 |---|---|
-| Sign up and sign in with email or Google; reset password | Finish (never run end to end; screen is off-brand) |
-| Email verification | Finish (sent, but nothing depends on it) |
-| Onboarding: pick interests, allow location | Works |
-| Onboarding: four taps about how you like to go out (personality) | New |
-| Edit profile and photo; delete account and all data | Works |
+| Sign up and in with email or Google, reset password, and land back where you were | Built |
+| Confirmed email needed to host or to message someone first | Built |
+| Onboarding: interests, four taps on how you like to go out, location | Built |
+| Edit profile and photo; delete account and all data | Built |
 
 ### Joining
 
 | Functionality | Status |
 |---|---|
-| Join instantly, or request when the organizer approves people | Finish (logic tested; never run against the real database) |
-| Waitlist when full, automatic promotion when a place frees up | Finish (same) |
-| Leave an activity | Finish (same) |
-| Pay to join a paid activity, in euros | Finish (US dollars today; terms must say the platform collects) |
-| Save activities to favourites | Works |
+| Join instantly, ask the host, pay in euros, or wait in line. The next person moves up by themselves | Built |
+| Give up a place; money owed back is listed for you | Built |
+| Save for later | Built |
 
 ### Hosting
 
 | Functionality | Status |
 |---|---|
-| Create: title, type, date, time, duration, place (searchable map), capacity, approval, tags (suggested for you) | Works on the form; saving has never succeeded in production |
-| Background: your own photo or video, or one from the library of 36 covers | Works |
-| Song: from the library of 14 tracks, or your own file | Works |
-| Choose *which* six seconds of the song plays, and hear it | New (a "seconds" number field today) |
-| Edit, cancel, reopen | Finish |
-| Manage requests: approve, decline, see who has paid, message people | Finish |
+| Create: name, type, day, time, length, place, places, price, approval, tags | Built |
+| One photo or video, yours or one of 36 covers; a song, yours or one of 14, with the six seconds chosen by ear | Built |
+| Edit, call off, reopen; everyone with a place is told | Built |
+| Approve, decline, see who paid, message people | Built |
 
 ### People
 
 | Functionality | Status |
 |---|---|
-| Chat one-to-one with an organizer or attendee | Finish (no way to see you have an unread message) |
-| Rate people after an activity ends — attendees rate the host and each other, the host rates attendees | Finish |
-| See anyone's history: what they hosted, what they went to, what people say about them | New (hosts only today; attendees have no page) |
-| Report or block someone | Works to submit; nobody can review reports |
-| Rewards for going to things | New — mechanics need your approval (section 5) |
+| One-to-one chat, with unread dots | Built |
+| Rate each other afterwards | Built |
+| Anyone's history: hosted, been to, what people say | Built |
+| **Rewards**: 12 stamps, four levels as a ring around your picture, familiar faces, and a next pick after rating | Built |
+| Report or block someone | Built |
 
-### Notifications
+### Hearing about things
 
 | Functionality | Status |
 |---|---|
-| In-app: approved, declined, promoted off the waitlist, cancelled, new message | Works |
-| Phone push (native builds) | Built, untested on a device |
-| Reminder before an activity; "rate your last activity" | Defined, never sent — Extra |
+| Inbox in the app | Built |
+| Email: today's activities, rating prompts, three ideas for the weekend (Thursdays), news about your places, new messages. Can be turned off | Built, needs the email account |
+| Phone push (native apps only) | Built, untested on a device |
+
+### For you only
+
+| Functionality | Status |
+|---|---|
+| `/moderation`: reports, take down or restore an activity, suspend or restore an account, refunds owed with links to Stripe | Built, needs `MODERATOR_EMAILS` |
 
 ---
 
 ## 2. Audit — your list against reality
+
+*As found on 16 November. All ten are fixed.*
 
 1. **Six-second swap.** The timer is 7000 ms. The song loops the whole track
    from its start point rather than playing a six-second clip. No timer is
@@ -110,6 +105,9 @@ not built unless you approve it (section 5).
 10. **Chat.** Text only, no unread state anywhere.
 
 ## 3. Audit — launch problems that were not on your list
+
+*As found on 16 November. Fixed: B2 to B9 (B2 and B11 take effect when the rules
+are deployed; B3 still means paying hosts and refunding by hand). Open: B1, B10, B11.*
 
 | # | Problem | Why it matters |
 |---|---|---|
@@ -145,55 +143,55 @@ Each phase ends with the app deployable and with a stated proof.
 
 ### Phase 1 — Safe to open to the public (no visible redesign)
 
-- [ ] B2: split the public profile (name, photo, bio, interests, stats) from private data (email); rules to match
-- [ ] B5: only accept return addresses on our own domains
-- [ ] B3: euros everywhere; terms state that the platform collects and passes on; refunds manual
-- [ ] B6: error boundary with a way back; server-side error logging
-- [ ] B9: 404 page, `robots.txt`, sitemap; delete template leftovers and shipped sample data
+- [x] B2: split the public profile (name, photo, bio, interests, stats) from private data (email); rules to match
+- [x] B5: only accept return addresses on our own domains
+- [x] B3: euros everywhere; terms state that the platform collects and passes on; refunds manual
+- [x] B6: error boundary with a way back; server-side error logging
+- [x] B9: 404 page, `robots.txt`, sitemap; delete template leftovers and shipped sample data
 - [ ] B11: verify rules deployment with you
 - **Proof:** rule tests from Phase 0; a second account cannot fetch the first one's email.
 
 ### Phase 2 — One identity
 
-Direction: **Dusk**, as mocked in `design/identity/proposal.html`.
+Direction: **Dusk and Daylight**, following the device's own setting.
 
-- [ ] Tokens: ground, surfaces, three hues (coral, indigo, mint) with one job each, type scale, radii, motion durations
-- [ ] Typeface: Space Grotesk for titles and numbers, Inter for text
-- [ ] One icon set on the navigation's grid (24, 2.5 stroke, round caps) — replaces Lucide and every emoji; includes drawn icons for the 12 categories and 10 rating qualities
-- [ ] The ring: one component for the six-second timer, levels and loading
-- [ ] Shared pieces: screen frame, header, button, chip, card, sheet, field, empty state (drawn, not emoji)
-- [ ] Motion: screen transitions, press feedback, list entrances, the join moment — all respecting reduced motion
-- [ ] A real desktop layout: centred column for pages, phone-proportioned feed with context beside it (B4)
-- [ ] Repaint every screen: sign in/up, onboarding, feed, cards, map, activity page, create, manage, favourites, chats, notifications, profile, public profile, payment, rating, legal
+- [x] Tokens: ground, surfaces, three hues (coral, indigo, mint) with one job each, type scale, radii, motion durations
+- [x] Typeface: Space Grotesk for titles and numbers, Inter for text
+- [x] One icon set on the navigation's grid (24, 2.5 stroke, round caps) — replaces Lucide and every emoji; includes drawn icons for the 12 categories and 10 rating qualities
+- [x] The ring: one component for the six-second timer, levels and loading
+- [x] Shared pieces: screen frame, header, button, chip, card, sheet, field, empty state (drawn, not emoji)
+- [x] Motion: screen transitions, press feedback, list entrances, the join moment — all respecting reduced motion
+- [x] A real desktop layout: centred column for pages, phone-proportioned feed with context beside it (B4)
+- [x] Repaint every screen: sign in/up, onboarding, feed, cards, map, activity page, create, manage, favourites, chats, notifications, profile, public profile, payment, rating, legal
 - **Proof:** screenshots of all 16 screens at phone and desktop width; zero emoji and zero Lucide imports in `app/` and `components/` (enforced by a test).
 
 ### Phase 3 — The feed and the cards, as you described them
 
-- [ ] Six-second advance, with the bar and ring timer; hold to pause; swipe still works
-- [ ] The song plays as a six-second clip from the chosen moment, fading in and out with the swap
-- [ ] In Create: pick the moment on a simple strip and hear exactly what the feed will play
-- [ ] Weather: forecast from Open-Meteo (free, no key, no account) for the activity's time and place; an "outdoors" switch on activities, pre-set from the type; rain pushes outdoor activities down and a clear day lifts them, with the reason shown
-- [ ] Personality: four taps in onboarding, editable in the profile —
+- [x] Six-second advance, with the bar and ring timer; hold to pause; swipe still works
+- [x] The song plays as a six-second clip from the chosen moment, fading in and out with the swap
+- [x] In Create: pick the moment on a simple strip and hear exactly what the feed will play
+- [x] Weather: forecast from Open-Meteo (free, no key, no account) for the activity's time and place; an "outdoors" switch on activities, pre-set from the type; rain pushes outdoor activities down and a clear day lifts them, with the reason shown
+- [x] Personality: four taps in onboarding, editable in the profile —
       *small groups ↔ big crowds · calm ↔ high energy · last-minute ↔ planned ahead · familiar ↔ something new*.
       Matched against what an activity already says about itself (capacity, type, how soon it is, whether you have been to that kind before), so hosts answer nothing extra
-- [ ] Cards: sort control — soonest, nearest, price, popular
+- [x] Cards: sort control — soonest, nearest, price, popular
 - **Proof:** unit tests for the ranking features and sort orders; a timed recording of the feed advancing at 6.0 s; weather verified against a live forecast.
 
 ### Phase 4 — People
 
-- [ ] A public profile for everyone: what they hosted, what they went to, what people say about them; reachable from every avatar
-- [ ] Unread dots on conversations and a count on the chat tab
-- [ ] Stamps and levels, shown on the profile and as the ring around the avatar
-- [ ] Familiar faces on activities; the next pick offered straight after rating
-- [ ] Email: a morning reminder for today's activities, a prompt to rate yesterday's, a weekly "three for your weekend" (one daily scheduled job — the free Vercel plan allows daily, not hourly)
-- [ ] Verified email required to create an activity or to message someone first
-- [ ] Moderation page, visible to you only: reports, hide an activity, suspend an account
+- [x] A public profile for everyone: what they hosted, what they went to, what people say about them; reachable from every avatar
+- [x] Unread dots on conversations and a count on the chat tab
+- [x] Stamps and levels, shown on the profile and as the ring around the avatar
+- [x] Familiar faces on activities; the next pick offered straight after rating
+- [x] Email: a morning reminder for today's activities, a prompt to rate yesterday's, a weekly "three for your weekend" (one daily scheduled job — the free Vercel plan allows daily, not hourly)
+- [x] Verified email required to create an activity or to message someone first
+- [x] Moderation page, visible to you only: reports, hide an activity, suspend an account
 - **Proof:** Phase 0 walkthrough extended; rule tests for what a stranger can and cannot see.
 
 ### Phase 5 — Launch
 
-- [ ] Accessibility pass: a label on every control, contrast check, keyboard path on web (B8)
-- [ ] Load time: route splitting, bundle under control (B9)
+- [x] Accessibility pass: labels, states, contrast, keyboard, dialogs. An automated WCAG AA check is clean on every page, in both modes (B8)
+- [x] Load time: the download went from 858 KB to 621 KB compressed by dropping libraries nothing used. Loading each screen separately is still possible later (B9)
 - [ ] Abuse controls: App Check, sensible limits (B10)
 - [ ] Full regression of the Phase 0 walkthrough on the production build
 - [ ] Launch checklist with you: live keys, key restrictions, first real activities
@@ -227,22 +225,24 @@ Direction: **Dusk**, as mocked in `design/identity/proposal.html`.
 
 ## 6. Things only you can do
 
-| When | What | Why |
+In this order.
+
+| | What | Why |
 |---|---|---|
-| Now | `brew install openjdk` and `npm install -g firebase-tools` | Lets me run the real data layer locally with test accounts (Phase 0). I cannot sign in to real accounts, so this is the only way I can test signed-in flows myself |
-| Now | Try creating an activity on the live site | Alerts work now; whatever blocks you will say so. Tell me the message |
-| Phase 1 | `firebase deploy --only firestore:rules,firestore:indexes,storage` after I change the rules | Rules only take effect when deployed from your account |
-| Phase 1 | Google Cloud Console → restrict the Firebase web API key to your domains | The real fix for the key warning you were emailed about |
-| Phase 5 | Firebase Console → enable App Check (reCAPTCHA Enterprise key for the web app) | Abuse control (B10) |
-| Phase 5 | Stripe → switch to live keys in Vercel, if paid activities ship | Test keys cannot take real payments |
-| Before launch | Create the first 10–15 real activities, or invite hosts who will | An empty feed is the worst possible first impression |
-| Phase 4 | Create a Resend account, verify `thethirdspaceapp.com` as a sending domain, add `RESEND_API_KEY` to Vercel | Reminder and weekly emails cannot send without it. Free tier is enough |
-| Phase 4 | Tell me your own account's email, to mark it as the moderator | The moderation page must only open for you |
-| Optional | Listen to the 14 library tracks and tell me which to drop | I verified their licences, not their sound |
+| 1 | `brew install openjdk` and `npm install -g firebase-tools` | Lets me run the rules and every signed-in flow locally with test accounts, before anyone relies on them |
+| 2 | Push, then `npm run deploy:rules` | The new app and the new rules belong together. Until both are out, the live site keeps its old rules, and emails stay readable |
+| 3 | In Vercel: `MODERATOR_EMAILS`, and `CRON_SECRET` (any long random text) | Opens `/moderation` to you; guards the daily job |
+| 4 | Resend account, verify `thethirdspaceapp.com`, then `RESEND_API_KEY` in Vercel | No email is sent without it. The free plan sends 100 a day |
+| 5 | Google Cloud Console: restrict the Firebase web key to your domains | The real fix for the key warning you were emailed about |
+| 6 | Firebase Console: App Check, with a reCAPTCHA key for the site | Stops scripts flooding the app (B10). I add the code once the key exists |
+| 7 | Create the first 10 to 15 real activities | An empty feed is the worst first impression |
+| 8 | Live Stripe keys, if paid activities are part of the launch | Test keys cannot take real money |
+| | Listen to the 14 tracks | I checked their licences, not their sound. "Extinquish this Flame" may be spoken word |
 
 ## 7. Decisions — made 16 November 2026
 
-1. **Visual direction: Dusk.** Dark from sign-in to profile, raised glass surfaces.
+1. **Visual direction: Dusk and Daylight.** Dark or light following the phone's own
+   setting, with no switch in the app.
 2. **Paid activities: in euros, collected by the platform.** Ticket money lands
    in your Stripe account and you pay hosts yourself. The terms have to say so
    plainly. Refunds when a host cancels are manual, from your Stripe dashboard,
@@ -263,3 +263,24 @@ Direction: **Dusk**, as mocked in `design/identity/proposal.html`.
 - No emoji, one icon family, one visual language, at phone and desktop width
 - A stranger cannot read anyone's private data (rule tests)
 - You have created an activity on the live site, someone else has joined it, you have chatted, and after it ended you rated each other
+
+## 9. Found and fixed along the way
+
+- **Why no activity was ever created:** the database refuses a record with an
+  empty optional field, and most activities have one. My first guess, a
+  validation rule, was wrong.
+- **Nobody could ever be moved up from a waitlist**, and people could mark
+  themselves as paid. Both came from deciding places in the browser.
+- **A repeated payment message could return a removed person's place.** Payments
+  now count once, and money that arrives too late is listed as owed.
+- **Switches and choices never told screen readers whether they were on.**
+- **`npm audit fix` breaks the build** by pulling in a different Expo. Don't run
+  it here. It lists 52 findings: the four critical ones are build tools and a
+  database client the app doesn't use. I traced those and a handful of the
+  others, not all 52. Several need a newer Expo.
+
+## 10. Small things added in service of what you approved
+
+- The refunds list on the moderation page, because refunds are manual
+- Emails for a new message and for a changed time or place, because email is the
+  only way to reach someone outside the app
