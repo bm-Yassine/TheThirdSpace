@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { BUILT_IN_TRACKS } from '../musicCatalogue';
@@ -62,10 +63,23 @@ describe('the built-in catalogue', () => {
     }
   });
 
-  it('serves audio over https', () => {
+  it('ships the audio it points at', () => {
     for (const track of BUILT_IN_TRACKS) {
-      assert.match(track.uri, /^https:\/\//, track.id);
-      assert.match(track.uri, /\.mp3$/i, track.id);
+      const file = track.uri.replace('https://thethirdspaceapp.com/', 'public/');
+      assert.ok(existsSync(file), `${track.id}: ${file} is missing`);
+    }
+  });
+
+  it('starts each on a moment that fits inside it', () => {
+    for (const track of BUILT_IN_TRACKS) {
+      assert.ok(track.moment! >= 0 && track.moment! + 6 <= track.durationSeconds!, track.id);
+      assert.match(track.shape!, /^[1-9]{60}$/, track.id);
+    }
+  });
+
+  it('says it is an excerpt, which CC BY asks for when a work is changed', () => {
+    for (const track of BUILT_IN_TRACKS) {
+      if (requiresAttribution(track.licence)) assert.match(track.attribution!, /excerpt/, track.id);
     }
   });
 
@@ -83,16 +97,6 @@ describe('the built-in catalogue', () => {
       assert.ok(
         BUILT_IN_TRACKS.some((track) => track.mood === mood),
         `no track for ${mood}`
-      );
-    }
-  });
-
-  it('holds tracks of a usable length', () => {
-    for (const track of BUILT_IN_TRACKS) {
-      // Short enough to loop without being a jingle, long enough not to.
-      assert.ok(
-        track.durationSeconds! >= 90 && track.durationSeconds! <= 420,
-        `${track.id} is ${track.durationSeconds}s`
       );
     }
   });

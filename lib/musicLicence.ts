@@ -16,6 +16,10 @@ export type LibraryTrack = {
   /** Storage download URL. */
   uri: string;
   durationSeconds?: number;
+  /** Where its best six seconds start, used until the host picks their own. */
+  moment?: number;
+  /** Loudness over time, one digit per bar, for the strip a moment is picked on. */
+  shape?: string;
   mood: string;
   genre?: string;
   licence: TrackLicence;
