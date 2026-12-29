@@ -5,7 +5,7 @@ screen. This is the working document: phases get ticked off here as they land.
 
 **Where it stands, 29 December 2026.** Everything you asked for and every extra
 you approved is built. All screens have been looked at in demo mode, light and
-dark, and 359 tests pass. What is missing is proof against the real thing: the
+dark, and 362 tests pass. What is missing is proof against the real thing: the
 new security rules have never run, no signed-in flow has touched the real
 database, and no real email has been sent. That needs the steps in section 6.
 

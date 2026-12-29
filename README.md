@@ -132,7 +132,7 @@ firestore.rules           Security rules
 
 ## Status
 
-Everything above is built. Every screen has been checked in demo mode, in light and dark, and 359 tests cover the logic, the server and the visual identity. The current security rules have not been run yet; that is the main step left before launch.
+Everything above is built. Every screen has been checked in demo mode, in light and dark, and 362 tests cover the logic, the server and the visual identity. The current security rules have not been run yet; that is the main step left before launch.
 
 [`ROADMAP.md`](ROADMAP.md) has what is next and the known limitations.
 
