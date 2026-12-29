@@ -18,14 +18,14 @@ export type PreviewEvent = {
   title?: string;
   description?: string;
   location?: string;
-  date?: string;
-  time?: string;
+  /** ISO instant. */
+  startsAt?: string;
   imageUrl?: string;
 };
 
 const SITE_NAME = 'The Third Space';
-const FALLBACK_TITLE = 'An event on The Third Space';
-const FALLBACK_DESCRIPTION = 'Find what is happening around you — and the people doing it.';
+const FALLBACK_TITLE = 'An activity on The Third Space';
+const FALLBACK_DESCRIPTION = 'Find what is happening around you, and the people doing it.';
 
 /**
  * Escapes for both HTML text and double-quoted attribute values.
@@ -54,14 +54,28 @@ export const truncate = (value: string, max: number): string => {
   return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 };
 
-/** "Sat 8 Nov at 7:00 PM · Canal Saint-Martin" — whatever of it exists. */
+/**
+ * The server's clock runs on UTC, so the zone has to be said. Every activity is
+ * in Paris for now; one elsewhere would need to carry its own.
+ */
+const TIME_ZONE = 'Europe/Paris';
+
+const formatWhen = (startsAt?: string): string => {
+  const start = new Date(startsAt ?? '');
+  if (Number.isNaN(start.getTime())) return '';
+  const say = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, ...options }).format(start);
+  return `${say({ weekday: 'long', day: 'numeric', month: 'long' })} at ${say({ hour: '2-digit', minute: '2-digit' })}`;
+};
+
+/** "Sunday 8 November at 19:00, Canal Saint-Martin. Bring a picnic." */
 export const previewDescription = (event: PreviewEvent): string => {
-  const when = [event.date, event.time].filter(Boolean).join(' at ');
+  const when = formatWhen(event.startsAt);
   const where = event.location?.trim();
-  const lead = [when, where].filter(Boolean).join(' · ');
+  const lead = [when, where].filter(Boolean).join(', ');
   const body = event.description?.trim();
 
-  if (lead && body) return truncate(`${lead} — ${body}`, 200);
+  if (lead && body) return truncate(`${lead}. ${body}`, 200);
   if (lead) return truncate(lead, 200);
   if (body) return truncate(body, 200);
   return FALLBACK_DESCRIPTION;
@@ -113,8 +127,8 @@ export const renderEventPreview = ({
   const target = appUrlForEvent(origin, eventId);
   const canonical = `${origin}/e/${encodeURIComponent(eventId)}`;
   // The fallback title already names the site; suffixing it would read
-  // "An event on The Third Space · The Third Space".
-  const documentTitle = title === FALLBACK_TITLE ? title : `${title} · ${SITE_NAME}`;
+  // "An activity on The Third Space | The Third Space".
+  const documentTitle = title === FALLBACK_TITLE ? title : `${title} | ${SITE_NAME}`;
 
   const e = escapeHtml;
 
@@ -151,7 +165,7 @@ ${image ? `<meta name="twitter:image" content="${e(image)}">` : ''}
 <main>
   <div>
     <p>Opening ${e(title)}…</p>
-    <noscript><p><a href="${e(target)}">Continue to the event</a></p></noscript>
+    <noscript><p><a href="${e(target)}">Continue to the activity</a></p></noscript>
   </div>
 </main>
 <script>

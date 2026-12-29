@@ -1,6 +1,9 @@
+import type { VercelResponse } from '@vercel/node';
 import Stripe from 'stripe';
 import { cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+
+import { Refusal } from './_participation';
 
 /**
  * Shared server-side helpers for the Vercel serverless functions.
@@ -38,66 +41,36 @@ export const getAdminDb = () => {
 
 /** Verifies the caller's Firebase ID token and returns their uid. */
 export const requireUid = async (authorizationHeader?: string): Promise<string> => {
+  return (await requireUser(authorizationHeader)).uid;
+};
+
+export class SignInNeeded extends Error {
+  constructor() {
+    super('Sign in again to continue.');
+  }
+}
+
+/** The verified token itself, for the few places that need more than the uid. */
+export const requireUser = async (authorizationHeader?: string) => {
   const token = authorizationHeader?.replace(/^Bearer\s+/i, '').trim();
-  if (!token) throw new Error('Missing Authorization header');
+  if (!token) throw new SignInNeeded();
 
   const { getAuth } = await import('firebase-admin/auth');
   getAdminDb(); // ensures the admin app is initialised
-  const decoded = await getAuth().verifyIdToken(token);
-  return decoded.uid;
+  try {
+    return await getAuth().verifyIdToken(token);
+  } catch {
+    throw new SignInNeeded();
+  }
 };
 
-/** Same status transition logic as the client, applied with admin privileges. */
-export const confirmPaidParticipant = async (eventId: string, uid: string) => {
-  const db = getAdminDb();
-  const eventRef = db.collection('events').doc(eventId);
-  const participantRef = eventRef.collection('participants').doc(uid);
-  const commitmentRef = db.collection('users').doc(uid).collection('commitments').doc(eventId);
-
-  await db.runTransaction(async (transaction) => {
-    const [eventSnap, participantSnap] = await Promise.all([
-      transaction.get(eventRef),
-      transaction.get(participantRef),
-    ]);
-    if (!eventSnap.exists || !participantSnap.exists) return;
-
-    const event = eventSnap.data() as any;
-    const participant = participantSnap.data() as any;
-
-    // Idempotent: a webhook that is delivered twice must not double-count.
-    if (participant.paymentStatus === 'completed') return;
-
-    const cap = Number(event.maxAttendees || 0);
-    const isFull = cap > 0 && Number(event.attendees || 0) >= cap;
-
-    const nextStatus = event.requiresApproval ? 'pending' : isFull ? 'waitlisted' : 'confirmed';
-    const previousStatus = participant.status === 'approved' ? 'confirmed' : participant.status;
-
-    const counterField: Record<string, string> = {
-      confirmed: 'attendees',
-      pending: 'pendingCount',
-      waitlisted: 'waitlistCount',
-    };
-
-    const updates: Record<string, any> = { updatedAt: new Date() };
-    const fromField = counterField[previousStatus];
-    const toField = counterField[nextStatus];
-    if (fromField !== toField) {
-      const { FieldValue } = await import('firebase-admin/firestore');
-      if (fromField) updates[fromField] = FieldValue.increment(-1);
-      if (toField) updates[toField] = FieldValue.increment(1);
-    }
-
-    transaction.update(eventRef, updates);
-    transaction.update(participantRef, {
-      status: nextStatus,
-      paymentStatus: 'completed',
-      updatedAt: new Date(),
-    });
-    transaction.set(
-      commitmentRef,
-      { status: nextStatus, paymentStatus: 'completed', updatedAt: new Date() },
-      { merge: true }
-    );
-  });
+/**
+ * Answers with what went wrong. Something the person can act on is passed on as
+ * it is; anything else is logged here and described only in general terms.
+ */
+export const sendError = (response: VercelResponse, error: unknown, where: string) => {
+  if (error instanceof Refusal) return response.status(error.code).json({ error: error.message });
+  if (error instanceof SignInNeeded) return response.status(401).json({ error: error.message });
+  console.error(`${where} failed:`, error);
+  return response.status(500).json({ error: 'Something went wrong on our side. Try again.' });
 };

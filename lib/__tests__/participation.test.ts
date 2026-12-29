@@ -105,15 +105,20 @@ describe('decideJoinOutcome', () => {
     });
   });
 
-  it('payment takes priority over approval and over capacity', () => {
-    const outcome = decideJoinOutcome({
-      ...base,
-      cost: 25,
-      requiresApproval: true,
-      maxAttendees: 5,
-      confirmedCount: 5,
-    });
-    assert.equal(outcome.reason, 'payment');
+  it('never asks for money before there is a place to buy', () => {
+    const paid = { cost: 25, paymentCompleted: false };
+    assert.equal(
+      decideJoinOutcome({ ...paid, confirmedCount: 10, maxAttendees: 10, requiresApproval: true }).reason,
+      'waitlist'
+    );
+    assert.equal(
+      decideJoinOutcome({ ...paid, confirmedCount: 0, maxAttendees: 10, requiresApproval: true }).reason,
+      'approval'
+    );
+    assert.equal(
+      decideJoinOutcome({ ...paid, confirmedCount: 0, maxAttendees: 10, requiresApproval: false }).reason,
+      'payment'
+    );
   });
 
   it('a full event waitlists rather than confirming', () => {

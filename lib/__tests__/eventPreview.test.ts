@@ -65,12 +65,11 @@ describe('previewDescription', () => {
   it('leads with when and where, then the organizer blurb', () => {
     assert.equal(
       previewDescription({
-        date: 'Sat 8 Nov',
-        time: '7:00 PM',
+        startsAt: '2026-11-08T18:00:00.000Z',
         location: 'Canal Saint-Martin',
         description: 'Bring a picnic.',
       }),
-      'Sat 8 Nov at 7:00 PM · Canal Saint-Martin — Bring a picnic.'
+      'Sunday 8 November at 19:00, Canal Saint-Martin. Bring a picnic.'
     );
   });
 
@@ -113,8 +112,7 @@ describe('renderEventPreview', () => {
     title: 'Sunset picnic',
     description: 'Bring something to share.',
     location: 'Canal Saint-Martin',
-    date: 'Sat 8 Nov',
-    time: '7:00 PM',
+    startsAt: '2026-11-08T18:00:00.000Z',
     imageUrl: 'https://example.com/picnic.jpg',
   };
 
@@ -122,20 +120,20 @@ describe('renderEventPreview', () => {
     const html = renderEventPreview({ event, eventId: 'abc123', origin: ORIGIN });
 
     assert.ok(html.includes('<meta property="og:title" content="Sunset picnic">'));
-    assert.ok(html.includes('og:description" content="Sat 8 Nov at 7:00 PM · Canal Saint-Martin'));
+    assert.ok(html.includes('og:description" content="Sunday 8 November at 19:00, Canal Saint-Martin'));
     assert.ok(html.includes('<meta property="og:image" content="https://example.com/picnic.jpg">'));
     assert.ok(html.includes('summary_large_image'));
   });
 
   it('suffixes the document title with the site name', () => {
     const html = renderEventPreview({ event, eventId: 'abc123', origin: ORIGIN });
-    assert.ok(html.includes('<title>Sunset picnic · The Third Space</title>'));
+    assert.ok(html.includes('<title>Sunset picnic | The Third Space</title>'));
   });
 
   it('does not repeat the site name on the fallback title', () => {
     const html = renderEventPreview({ eventId: 'missing', origin: ORIGIN });
-    assert.ok(html.includes('<title>An event on The Third Space</title>'));
-    assert.ok(!html.includes('The Third Space · The Third Space'));
+    assert.ok(html.includes('<title>An activity on The Third Space</title>'));
+    assert.ok(!html.includes('The Third Space | The Third Space'));
   });
 
   it('points the crawler and the reader at the right URLs', () => {
@@ -167,7 +165,7 @@ describe('renderEventPreview', () => {
       fallbackImage: `${ORIGIN}/icons/icon-512.png`,
     });
 
-    assert.ok(html.includes('An event on The Third Space'));
+    assert.ok(html.includes('An activity on The Third Space'));
     assert.ok(html.includes(`${ORIGIN}/icons/icon-512.png`));
     // Still sends the reader into the app rather than showing a dead end.
     assert.ok(html.includes(`${ORIGIN}/activity_detail?eventId=missing`));

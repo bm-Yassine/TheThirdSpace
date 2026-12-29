@@ -36,9 +36,9 @@ export default async function handler(request: VercelRequest, response: VercelRe
   let event;
   try {
     const snapshot = await getAdminDb().collection('events').doc(eventId).get();
-    // A missing or cancelled event still renders: the redirect lands in the
+    // A missing, cancelled or removed event still renders: the redirect lands in the
     // app, which explains the situation far better than a 404 page would.
-    if (snapshot.exists && snapshot.get('status') !== 'cancelled') {
+    if (snapshot.exists && !['cancelled', 'removed'].includes(snapshot.get('status'))) {
       event = snapshot.data();
     }
   } catch (error) {

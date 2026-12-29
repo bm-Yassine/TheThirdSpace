@@ -2,8 +2,8 @@ import type { AttendeeStatus, AttendeeReason } from './types';
 
 /**
  * The participation state machine, kept free of Firebase so it can be reasoned
- * about and tested on its own. `Backend/firebase.ts` applies these decisions
- * inside a Firestore transaction.
+ * about and tested on its own. `api/_participation.ts` applies these decisions
+ * inside a transaction, on the server.
  */
 
 /** Which denormalised counter on the event document each status feeds. */
@@ -66,41 +66,49 @@ export type JoinContext = {
 /**
  * Decides which lane a joining user lands in.
  *
- * Order matters: an unpaid place is never held as confirmed, a full event
- * waitlists before it considers approval, and approval only applies once there
- * is actually a place to give.
+ * Nobody is ever asked to pay for a place they might not get: a full activity
+ * waitlists, and a host who approves people decides first. Payment is the last
+ * step, taken only once the place is there to be bought.
  */
 export const decideJoinOutcome = (
   context: JoinContext
 ): { status: AttendeeStatus; reason: AttendeeReason } => {
-  const needsPayment = context.cost > 0 && !context.paymentCompleted;
-  if (needsPayment) return { status: 'pending', reason: 'payment' };
-
   const isFull =
     context.maxAttendees > 0 && context.confirmedCount >= context.maxAttendees;
   if (isFull) return { status: 'waitlisted', reason: 'waitlist' };
 
   if (context.requiresApproval) return { status: 'pending', reason: 'approval' };
 
+  const owesPayment = context.cost > 0 && !context.paymentCompleted;
+  if (owesPayment) return { status: 'pending', reason: 'payment' };
+
   return { status: 'confirmed', reason: 'direct' };
 };
 
+/** What the host saying yes does: the place itself, or the chance to pay for it. */
+export const decideApprovalOutcome = (context: {
+  cost: number;
+  paymentCompleted: boolean;
+}): { status: AttendeeStatus; reason: AttendeeReason } =>
+  context.cost > 0 && !context.paymentCompleted
+    ? { status: 'pending', reason: 'payment' }
+    : { status: 'confirmed', reason: 'direct' };
+
 /**
  * Decides where a waitlisted user goes when a place frees up. Promotion does
- * not skip payment or approval — it only moves them out of the queue.
+ * not skip approval or payment — it only moves them out of the queue.
  */
 export const decidePromotionOutcome = (context: {
   cost: number;
   paymentCompleted: boolean;
   requiresApproval: boolean;
 }): { status: AttendeeStatus; reason: AttendeeReason } => {
-  const owesPayment = context.cost > 0 && !context.paymentCompleted;
-  if (owesPayment) return { status: 'pending', reason: 'payment' };
   if (context.requiresApproval) return { status: 'pending', reason: 'approval' };
-  return { status: 'confirmed', reason: 'promoted' };
+  const outcome = decideApprovalOutcome(context);
+  return outcome.status === 'confirmed' ? { status: 'confirmed', reason: 'promoted' } : outcome;
 };
 
-/** True when the organizer must not be offered an "approve" action. */
+/** True when someone has been let in and only their payment is missing. */
 export const isAwaitingPayment = (participant: {
   status?: unknown;
   reason?: unknown;

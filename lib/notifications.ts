@@ -19,27 +19,7 @@ import Constants from 'expo-constants';
  *     nothing is lost on web beyond the out-of-app alert.
  */
 
-export type NotificationKind =
-  | 'request_approved'
-  | 'request_declined'
-  | 'waitlist_promoted'
-  | 'event_cancelled'
-  | 'event_updated'
-  | 'new_message'
-  | 'event_reminder'
-  | 'rating_ready';
-
-export type AppNotification = {
-  id: string;
-  kind: NotificationKind;
-  title: string;
-  body: string;
-  /** Where tapping it should go. */
-  route?: string;
-  params?: Record<string, string>;
-  readAt?: any;
-  createdAt?: any;
-};
+export type { AppNotification, NotificationKind } from './notificationCopy';
 
 /** Foreground behaviour: show the banner rather than swallowing it silently. */
 Notifications.setNotificationHandler({
@@ -105,48 +85,5 @@ export const setBadgeCount = async (count: number) => {
     await Notifications.setBadgeCountAsync(Math.max(0, count));
   } catch {
     // Unsupported on some devices; not worth surfacing.
-  }
-};
-
-/** Copy for each kind, kept in one place so the inbox and push agree. */
-export const describeNotification = (
-  kind: NotificationKind,
-  context: { eventTitle?: string; personName?: string; reason?: string }
-): { title: string; body: string } => {
-  const event = context.eventTitle || 'an event';
-
-  switch (kind) {
-    case 'request_approved':
-      return { title: "You're in", body: `The organizer approved you for ${event}.` };
-    case 'request_declined':
-      return {
-        title: 'Request declined',
-        body: `The organizer could not fit you into ${event} this time.`,
-      };
-    case 'waitlist_promoted':
-      return {
-        title: 'A place opened up',
-        body: `You moved off the waitlist for ${event}.`,
-      };
-    case 'event_cancelled':
-      return {
-        title: 'Event cancelled',
-        body: context.reason
-          ? `${event} was cancelled. Reason: ${context.reason}`
-          : `${event} was cancelled by the organizer.`,
-      };
-    case 'event_updated':
-      return { title: 'Event changed', body: `${event} was updated by the organizer.` };
-    case 'new_message':
-      return {
-        title: context.personName || 'New message',
-        body: context.reason || 'Sent you a message.',
-      };
-    case 'event_reminder':
-      return { title: 'Starting soon', body: `${event} starts soon.` };
-    case 'rating_ready':
-      return { title: 'How was it?', body: `Rate the people you met at ${event}.` };
-    default:
-      return { title: 'The Third Space', body: 'Something happened.' };
   }
 };

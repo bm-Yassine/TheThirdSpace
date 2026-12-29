@@ -6,10 +6,11 @@ rules_version = '2';
 //
 // Principles:
 //  - Nothing is writable by an anonymous caller.
-//  - A document is writable by its owner, or by the organizer of the event it
-//    belongs to. Nobody can write to another user's profile.
-//  - Event participation counters are the one field group a non-organizer may
-//    touch on an event, and only those fields.
+//  - A document is writable by its owner. Nobody can write to another user's
+//    profile, inbox or places.
+//  - Anything one member's action changes for another — who is in, who has
+//    paid, who is told, who is suspended — is written by the server, which
+//    uses the Admin SDK and is not subject to these rules.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -22,12 +23,29 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    /** Hosting and starting conversations ask for a confirmed address. */
+    function hasConfirmedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    /** A moderator can stop an account from posting; see api/moderation. */
+    function isSuspended() {
+      return exists(/databases/$(database)/documents/suspensions/$(request.auth.uid));
+    }
+
     function existingEvent(eventId) {
       return get(/databases/$(database)/documents/events/$(eventId)).data;
     }
 
     function isEventOrganizer(eventId) {
       return isSignedIn() && existingEvent(eventId).createdBy == request.auth.uid;
+    }
+
+    /** Whether someone was really there: the host, or a confirmed place. */
+    function tookPart(eventId, uid) {
+      return existingEvent(eventId).createdBy == uid
+          || (exists(/databases/$(database)/documents/events/$(eventId)/participants/$(uid))
+              && get(/databases/$(database)/documents/events/$(eventId)/participants/$(uid)).data.status == 'confirmed');
     }
 
     /** Fields changed by this write, compared with what is stored. */
@@ -40,8 +58,15 @@ service cloud.firestore {
     // attendee lists can render. Only the owner may write.
     match /users/{userId} {
       allow read: if isSignedIn();
-      allow create, update: if isUser(userId);
+      // An email address must never end up here: this document is public to
+      // every member.
+      allow create, update: if isUser(userId) && !('email' in request.resource.data);
       allow delete: if isUser(userId);
+
+      // Settings nobody else may read, such as which emails someone wants.
+      match /private/{document} {
+        allow read, write: if isUser(userId);
+      }
 
       // Private sub-collections: strictly the owner's own data.
       match /favorites/{eventId} {
@@ -68,19 +93,13 @@ service cloud.firestore {
         allow read, write: if isUser(userId);
       }
 
-      // Notifications. The owner reads and marks them read; any signed-in
-      // user may create one, because the person triggering a notification is
-      // someone else — the organizer approving you, or whoever messaged you.
-      // Creation is constrained to the known shape so the inbox cannot be
-      // used as a general-purpose message injector.
+      // Notifications. The owner reads, marks and clears them. Only the server
+      // writes them (api/_notify): when any member could, anyone could put any
+      // text in front of anyone.
       match /notifications/{notificationId} {
-        allow read, update, delete: if isUser(userId);
-        allow create: if isSignedIn()
-                      && request.resource.data.kind is string
-                      && request.resource.data.title is string
-                      && request.resource.data.body is string
-                      && request.resource.data.title.size() <= 120
-                      && request.resource.data.body.size() <= 300;
+        allow read, delete: if isUser(userId);
+        allow update: if isUser(userId) && changedKeys().hasOnly(['readAt']);
+        allow create: if false;
       }
 
       // Expo push tokens for this user's devices. Owner-only; the server
@@ -89,13 +108,11 @@ service cloud.firestore {
         allow read, write: if isUser(userId);
       }
 
-      // The user's mirror of their participation. The owner manages it, and
-      // the organizer of the event may update its status to record an
-      // approval, decline or waitlist promotion.
+      // Someone's own copy of their places. Written by the server
+      // (api/_participation); deletable so an account can be erased.
       match /commitments/{eventId} {
-        allow read: if isUser(userId) || isEventOrganizer(eventId);
-        allow create, delete: if isUser(userId);
-        allow update: if isUser(userId) || isEventOrganizer(eventId);
+        allow read, delete: if isUser(userId);
+        allow create, update: if false;
       }
 
       // Legacy mirror kept for documents written before the participants
@@ -110,41 +127,45 @@ service cloud.firestore {
       // Discovery is public — browsing does not require an account.
       allow read: if true;
 
-      allow create: if isSignedIn()
-                    && request.resource.data.createdBy == request.auth.uid;
+      // A new activity starts empty and active, whatever the request says.
+      allow create: if hasConfirmedEmail() && !isSuspended()
+                    && request.resource.data.createdBy == request.auth.uid
+                    && request.resource.data.status == 'active'
+                    && request.resource.data.attendees == 0
+                    && request.resource.data.pendingCount == 0
+                    && request.resource.data.waitlistCount == 0
+                    && request.resource.data.title is string
+                    && request.resource.data.title.size() > 0
+                    && request.resource.data.title.size() <= 120
+                    && request.resource.data.get('cost', 0) is number
+                    && request.resource.data.get('cost', 0) >= 0;
 
-      // The organizer may edit their event freely. Anyone else may only move
-      // the denormalised participation counters, which is what joining,
-      // leaving and waitlisting need to do.
-      allow update: if isSignedIn() && (
-                      resource.data.createdBy == request.auth.uid
-                      || changedKeys().hasOnly(
-                           ['attendees', 'pendingCount', 'waitlistCount', 'updatedAt']
-                         )
-                    );
+      // The host edits what it is. Who is in, how many, and whether it is on
+      // at all are the server's to change (api/_participation).
+      allow update: if isSignedIn() && !isSuspended()
+                    && resource.data.createdBy == request.auth.uid
+                    && !changedKeys().hasAny(
+                         ['id', 'createdBy', 'createdAt', 'attendees', 'pendingCount',
+                          'waitlistCount', 'status', 'cancelledAt', 'cancellationReason']
+                       );
 
       allow delete: if isSignedIn() && resource.data.createdBy == request.auth.uid;
 
       // ------------------------------------------------------ participants
+      // Who is in, waiting, or has paid. Members can see the list; only the
+      // server changes it, or someone could approve themselves into a private
+      // dinner or mark their own ticket as paid. A host erasing their account
+      // removes the rows of activities that go with it.
       match /participants/{participantId} {
-        // Visible to the organizer and to the participant themselves.
         allow read: if isSignedIn();
-
-        // You add yourself; you cannot add anybody else.
-        allow create: if isUser(participantId)
-                      && request.resource.data.uid == request.auth.uid;
-
-        // Participants may update their own row (e.g. payment status); the
-        // organizer may update anyone's row to approve or decline them.
-        allow update: if isUser(participantId) || isEventOrganizer(eventId);
-
-        // You may withdraw yourself; the organizer may remove anyone. The
-        // organizer check tolerates the event already being gone, which happens
-        // while an account is being deleted.
-        allow delete: if isUser(participantId)
-                      || !exists(/databases/$(database)/documents/events/$(eventId))
-                      || isEventOrganizer(eventId);
+        allow create, update: if false;
+        allow delete: if isEventOrganizer(eventId);
       }
+    }
+
+    // The same rows looked up across every activity, for someone's history.
+    match /{path=**}/participants/{participantId} {
+      allow read: if isSignedIn();
     }
 
     // -------------------------------------------------------- conversations
@@ -152,12 +173,24 @@ service cloud.firestore {
       allow read: if isSignedIn()
                   && request.auth.uid in resource.data.participantIds;
 
-      allow create: if isSignedIn()
+      // Writing to someone first takes a confirmed address. Replying does not.
+      allow create: if hasConfirmedEmail() && !isSuspended()
                     && request.auth.uid in request.resource.data.participantIds
                     && request.resource.data.participantIds.size() == 2;
 
+      // The two people in it may post and mark it read. Who is in it is fixed
+      // when it is created: neither can bring in or swap out anyone. Each may
+      // change how their own name appears, which erasing an account relies on,
+      // but not the other person's.
       allow update: if isSignedIn()
-                    && request.auth.uid in resource.data.participantIds;
+                    && request.auth.uid in resource.data.participantIds
+                    && changedKeys().hasOnly(
+                         ['lastMessage', 'lastMessageSenderId', 'updatedAt', 'readAt',
+                          'participantProfiles']
+                       )
+                    && request.resource.data.participantProfiles
+                         .diff(resource.data.participantProfiles)
+                         .affectedKeys().hasOnly([request.auth.uid]);
 
       allow delete: if false;
 
@@ -170,9 +203,12 @@ service cloud.firestore {
                     && request.auth.uid in conversation().participantIds;
 
         // You can only send as yourself, into a conversation you belong to.
-        allow create: if isSignedIn()
+        allow create: if isSignedIn() && !isSuspended()
                       && request.auth.uid in conversation().participantIds
-                      && request.resource.data.senderId == request.auth.uid;
+                      && request.resource.data.senderId == request.auth.uid
+                      && request.resource.data.text is string
+                      && request.resource.data.text.size() > 0
+                      && request.resource.data.text.size() <= 2000;
 
         // Messages are immutable once sent. The exception is erasure: a user
         // deleting their account may remove their own messages.
@@ -191,22 +227,23 @@ service cloud.firestore {
       allow create, update: if isSignedIn()
                             && request.resource.data.raterUid == request.auth.uid
                             && request.resource.data.rateeUid != request.auth.uid
+                            // Both of you have to have been there.
+                            && tookPart(request.resource.data.eventId, request.auth.uid)
+                            && tookPart(request.resource.data.eventId, request.resource.data.rateeUid)
                             && ratingId == request.resource.data.eventId + '_'
                                            + request.auth.uid + '_'
                                            + request.resource.data.rateeUid;
 
-      // The rater may withdraw a rating; the person rated may erase one that
-      // identifies them, which account deletion depends on.
-      allow delete: if isSignedIn()
-                    && (resource.data.raterUid == request.auth.uid
-                        || resource.data.rateeUid == request.auth.uid);
+      // Yours to withdraw. Not the other person's to remove, or a reputation
+      // would only ever contain what its owner liked.
+      allow delete: if isSignedIn() && resource.data.raterUid == request.auth.uid;
     }
 
     // -------------------------------------------------------------- reports
     // Write-only from the client. A reporter can file a report, but nobody can
     // read them back through the app, so a reported user cannot find out who
-    // reported them. Moderation happens in the Firebase console or via the
-    // Admin SDK, both of which bypass these rules.
+    // reported them. The moderation page reads them through the server
+    // (api/moderation).
     match /reports/{reportId} {
       allow read: if false;
       allow create: if isSignedIn()
@@ -215,6 +252,12 @@ service cloud.firestore {
                     && request.resource.data.reason is string
                     && request.resource.data.reason.size() > 0;
       allow update, delete: if false;
+    }
+
+    // Accounts a moderator has stopped from posting. Not readable: finding out
+    // is what the message shown on the next attempt is for.
+    match /suspensions/{userId} {
+      allow read, write: if false;
     }
 
     // -------------------------------------------------------- music library
@@ -228,13 +271,10 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------- payments
-    // Written by the client on checkout and by the Stripe webhook via the
-    // Admin SDK, which bypasses these rules entirely.
+    // Written by the Stripe webhook through the Admin SDK, never from here.
     match /payments/{paymentId} {
       allow read: if isSignedIn() && resource.data.payerUid == request.auth.uid;
-      allow create: if isSignedIn()
-                    && request.resource.data.payerUid == request.auth.uid;
-      allow update, delete: if false;
+      allow write: if false;
     }
 
     // Anything not matched above is denied.

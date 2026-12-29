@@ -1,14 +1,17 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminDb, getStripe, requireUid } from './_lib';
+
 import { CURRENCY, toMinorUnits } from '../lib/money';
 import { trustedOrigin } from '../lib/trustedOrigin';
+import { getAdminDb, getStripe, requireUser, sendError } from './_lib';
+import { Refusal, join, readyToPay } from './_participation';
 
 /**
- * Creates a Stripe Checkout Session for joining a paid event.
+ * Opens Stripe's checkout page for a place at a paid activity.
  *
- * The price is read from the event document server-side rather than trusted
- * from the request body — otherwise anyone could post `amount: 1` and buy a
- * place at any price they liked.
+ * The price is read from the activity here rather than taken from the request,
+ * or anyone could buy a place for whatever they liked. The place is checked
+ * here too, before any money moves: a full, cancelled or not-yet-approved
+ * activity turns the person away instead of charging them.
  */
 export default async function handler(request: VercelRequest, response: VercelResponse) {
   if (request.method !== 'POST') {
@@ -16,61 +19,51 @@ export default async function handler(request: VercelRequest, response: VercelRe
   }
 
   try {
-    const uid = await requireUid(request.headers.authorization);
+    const person = await requireUser(request.headers.authorization);
     const { eventId, returnUrl } = request.body || {};
-
-    if (!eventId || typeof eventId !== 'string') {
-      return response.status(400).json({ error: 'eventId is required' });
+    if (!eventId || typeof eventId !== 'string' || eventId.includes('/')) {
+      throw new Refusal('Which activity?');
     }
 
     const db = getAdminDb();
-    const eventSnap = await db.collection('events').doc(eventId).get();
-    if (!eventSnap.exists) {
-      return response.status(404).json({ error: 'Event not found' });
-    }
-
-    const event = eventSnap.data() as any;
-    const amount = Number(event.cost || 0);
-    if (amount <= 0) {
-      return response.status(400).json({ error: 'This event is free' });
-    }
-    if (event.createdBy === uid) {
-      return response.status(400).json({ error: 'You cannot pay to join your own event' });
-    }
+    // Harmless if they have already asked; it is what holds their row for the
+    // payment to settle against.
+    await join(db, eventId, person.uid);
+    const event = await readyToPay(db, eventId, person.uid);
 
     // Where Stripe sends the buyer afterwards. A caller-supplied address is
     // only honoured when it is one of ours: otherwise a crafted link could
     // walk someone through a real payment and land them on another site.
     const origin = trustedOrigin(returnUrl, request.headers.origin, request.headers.host);
+    const page = `${origin}/activity_detail?eventId=${encodeURIComponent(eventId)}`;
 
-    const stripe = getStripe();
-    const session = await stripe.checkout.sessions.create({
+    const session = await getStripe().checkout.sessions.create({
       mode: 'payment',
+      customer_email: person.email,
       line_items: [
         {
           quantity: 1,
           price_data: {
             currency: CURRENCY,
-            unit_amount: toMinorUnits(amount),
+            unit_amount: toMinorUnits(Number(event.cost)),
             product_data: {
-              name: event.title || 'Event ticket',
+              name: event.title || 'A place at an activity',
               description: event.location ? `at ${event.location}` : undefined,
             },
           },
         },
       ],
-      // Read back by the webhook to settle the right participant.
-      metadata: { eventId, uid },
-      success_url: `${origin}/activity_detail?eventId=${eventId}&payment=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/activity_detail?eventId=${eventId}&payment=cancelled`,
+      // Read back by the webhook to give the right person their place.
+      metadata: { eventId, uid: person.uid },
+      // The shortest Stripe allows. A page left open overnight should not
+      // still be able to buy a place that has long gone.
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+      success_url: `${page}&payment=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${page}&payment=cancelled`,
     });
 
     return response.status(200).json({ url: session.url, sessionId: session.id });
-  } catch (error: any) {
-    console.error('create-checkout-session failed:', error);
-    const isAuthError = /Authorization|token/i.test(error?.message || '');
-    return response.status(isAuthError ? 401 : 500).json({
-      error: error?.message || 'Could not start checkout',
-    });
+  } catch (error) {
+    return sendError(response, error, 'create-checkout-session');
   }
 }

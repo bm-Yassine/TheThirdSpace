@@ -28,7 +28,9 @@ try {
 }
 import {
   getFirestore,
+  initializeFirestore,
   collection,
+  collectionGroup,
   doc,
   getDoc,
   getDocs,
@@ -41,15 +43,14 @@ import {
   orderBy,
   limit,
   onSnapshot,
-  runTransaction,
-  increment,
   type DocumentData,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { getStorage, ref as storageRef, listAll, deleteObject } from 'firebase/storage';
+import { getStorage } from 'firebase/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { mockEvents } from '../lib/events';
-import { USE_MOCK_EVENTS, DEMO_MODE, PAYMENTS_API_BASE_URL } from '../lib/config';
+import { isUnread } from '../lib/unread';
+import { DEMO_MODE, PAYMENTS_API_BASE_URL } from '../lib/config';
+import type { Personality } from '../lib/personality';
 import { demoService } from '../lib/demoService';
 import { withTimeout } from '../lib/async';
 import {
@@ -58,14 +59,8 @@ import {
   DEFAULT_EVENT_DURATION_MINUTES,
 } from '../lib/eventTime';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from '../lib/types';
-import type { AppNotification, NotificationKind } from '../lib/notifications';
-import { describeNotification } from '../lib/notifications';
-import {
-  counterChanges,
-  decideJoinOutcome,
-  decidePromotionOutcome,
-  normalizeStatus,
-} from '../lib/participation';
+import type { AppNotification } from '../lib/notificationCopy';
+import { normalizeStatus } from '../lib/participation';
 
 /**
  * Firebase client configuration.
@@ -135,7 +130,22 @@ if (Platform.OS === 'web' || !getReactNativePersistence) {
   });
 }
 
-export const db = getFirestore(app);
+/**
+ * Optional fields left blank arrive here as `undefined`, which Firestore
+ * refuses with an exception rather than skipping. That is why no activity could
+ * be created: leaving out a song, a maximum or a map pin was enough to stop the
+ * whole write before it left the browser.
+ */
+const openDatabase = () => {
+  try {
+    return initializeFirestore(app, { ignoreUndefinedProperties: true });
+  } catch {
+    // Already open: a hot reload runs this module again in the same page.
+    return getFirestore(app);
+  }
+};
+
+export const db = openDatabase();
 export const storage = getStorage(app);
 export { auth };
 
@@ -248,6 +258,8 @@ export interface UserProfile {
   photoURL?: string | null;
   bio?: string;
   interests?: string[];
+  /** How they like to go out; see lib/personality. */
+  personality?: Personality;
   createdAt: Date | any;
   updatedAt: Date | any;
   stats?: {
@@ -282,6 +294,8 @@ export interface ConversationSummary {
   lastMessage?: string;
   lastMessageSenderId?: string;
   updatedAt?: Date | any;
+  /** The other person has written since you last had this open. */
+  unread?: boolean;
 }
 
 export interface ChatMessage {
@@ -300,45 +314,54 @@ const dateToMillis = (value: any) => {
   return new Date(value).getTime() || 0;
 };
 
-/** Wraps the tested pure counter math in Firestore increment() sentinels. */
-const counterDeltaFor = (
-  from: AttendeeStatus | null,
-  to: AttendeeStatus | null
-): Record<string, any> =>
-  Object.fromEntries(
-    Object.entries(counterChanges(from, to)).map(([field, amount]) => [
-      field,
-      increment(amount),
-    ])
-  );
 
-const toOrganizerUid = (organizerName?: string | null) => {
-  const normalized = (organizerName || 'organizer')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
-  return `mock-organizer-${normalized || 'user'}`;
+/** Fields of an activity that editing it must never touch; the rules refuse them. */
+const SERVER_OWNED = new Set([
+  'id', 'createdBy', 'createdAt', 'attendees', 'pendingCount', 'waitlistCount', 'status',
+  'cancelledAt', 'cancellationReason',
+]);
+
+/** Calls one of our own server functions as the signed-in person. */
+export const callApi = async (path: string, body: unknown): Promise<any> => {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Sign in to continue.');
+
+  let response: Response;
+  try {
+    response = await fetch(`${PAYMENTS_API_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('No connection. Check your internet and try again.');
+  }
+
+  const answer = await response.json().catch(() => null);
+  // The server's own wording: it only sends messages meant to be read.
+  if (!response.ok) throw new Error(answer?.error || 'Something went wrong. Try again.');
+  return answer;
 };
 
-const getMockEventById = (eventId: string) => {
-  if (!USE_MOCK_EVENTS) return null;
+const toConversationSummary = (
+  id: string,
+  data: DocumentData,
+  uid: string
+): ConversationSummary => {
+  const participantIds: string[] = data.participantIds || [];
+  const otherUserId = participantIds.find((other) => other !== uid) || uid;
+  const otherProfile = data.participantProfiles?.[otherUserId] || {};
 
-  const event = mockEvents.find((e) => String(e.id) === String(eventId));
-  if (!event) return null;
-
-  const organizerUid = event.organizer?.uid || toOrganizerUid(event.organizer?.name);
   return {
-    ...event,
-    id: String(event.id),
-    createdBy: organizerUid,
-    organizer: {
-      ...event.organizer,
-      uid: organizerUid,
-      photoURL: event.organizer?.photoURL || null,
-    },
-    imageUrl:
-      event.imageUrl ||
-      'https://images.unsplash.com/photo-1528605248644-14dd04022da1?w=400&h=800&fit=crop',
+    id,
+    participantIds,
+    otherUserId,
+    otherUserName: otherProfile.displayName || 'User',
+    otherUserPhotoURL: otherProfile.photoURL || null,
+    lastMessage: data.lastMessage || '',
+    lastMessageSenderId: data.lastMessageSenderId || '',
+    updatedAt: data.updatedAt,
+    unread: isUnread(data, uid),
   };
 };
 
@@ -524,7 +547,7 @@ const firestoreDataService = {
       }
 
       const querySnapshot = await getDocs(q);
-      const events = querySnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      const events = querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
       const sorted = events.sort((a: any, b: any) => dateToMillis(b.createdAt) - dateToMillis(a.createdAt));
       return filters?.limit ? sorted.slice(0, filters.limit) : sorted;
     } catch (error) {
@@ -541,6 +564,23 @@ const firestoreDataService = {
     }
   },
 
+  /**
+   * What is still to come, soonest first.
+   *
+   * Asked for by start time rather than by when it was posted: the thirty
+   * newest posts are not the thirty next activities, and something announced a
+   * month ahead would have dropped out of the feed long before its day.
+   */
+  async getUpcomingEvents(count = 60) {
+    // Reaches back half a day so something already under way still shows; the
+    // feed drops whatever has finished.
+    const from = new Date(Date.now() - 12 * 3_600_000).toISOString();
+    const snapshot = await getDocs(
+      query(collection(db, 'events'), where('startsAt', '>=', from), orderBy('startsAt', 'asc'), limit(count))
+    );
+    return snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
+  },
+
   async getEvent(eventId: string) {
     try {
       const eventDoc = await withTimeout(getDoc(doc(db, 'events', eventId)));
@@ -552,7 +592,7 @@ const firestoreDataService = {
       console.warn(`Could not read event ${eventId}:`, error);
     }
 
-    return getMockEventById(eventId);
+    return null;
   },
 
   /**
@@ -573,7 +613,13 @@ const firestoreDataService = {
       throw new Error('Only the organizer can edit this event');
     }
 
-    const next: Record<string, any> = { ...updates, updatedAt: new Date() };
+    // A field the host has emptied has to be removed: left as undefined it
+    // would be skipped, and the old song or limit would stay.
+    const next: Record<string, any> = { updatedAt: new Date() };
+    for (const [key, value] of Object.entries(updates)) {
+      if (SERVER_OWNED.has(key)) continue;
+      next[key] = value === undefined ? deleteField() : value;
+    }
 
     if (updates.startsAt || updates.durationMinutes) {
       const merged = { ...(snapshot.data() as any), ...updates };
@@ -585,94 +631,30 @@ const firestoreDataService = {
     }
 
     await updateDoc(eventRef, next);
+
+    const before = Number((snapshot.data() as any).maxAttendees || 0);
+    const after = Number(updates.maxAttendees ?? before);
+    if (before > 0 && (after === 0 || after > before)) {
+      await callApi('/participation', { action: 'refill', eventId }).catch((error) =>
+        console.warn('Could not fill the new places from the waitlist:', error)
+      );
+    }
   },
 
   /**
-   * Cancels an event without deleting it.
+   * Calls an activity off without deleting it.
    *
-   * Deleting would strip the event from every attendee's history and orphan
-   * their commitments. Cancelling keeps the record, hides it from discovery,
-   * and tells the people who were counting on it — via the existing chat
-   * threads, which is the only notification channel the app actually has.
+   * Deleting would strip it from everyone's history. This keeps the record,
+   * hides it from discovery, and tells everyone who had a place or was waiting
+   * for one.
    */
-  async cancelEvent(eventId: string, reason?: string) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-
-    const eventRef = doc(db, 'events', eventId);
-    const snapshot = await getDoc(eventRef);
-    if (!snapshot.exists()) throw new Error('Event not found');
-
-    const eventData = snapshot.data() as any;
-    if (eventData.createdBy !== user.uid) {
-      throw new Error('Only the organizer can cancel this event');
-    }
-
-    await updateDoc(eventRef, {
-      status: 'cancelled',
-      cancelledAt: new Date(),
-      cancellationReason: reason?.trim() || '',
-      updatedAt: new Date(),
-    });
-
-    // Tell everyone who had a place or was waiting for one.
-    const participants = await this.getEventParticipants(eventId);
-    const toNotify = participants.filter((p) => p.status !== 'declined');
-
-    const message = reason?.trim()
-      ? `"${eventData.title}" has been cancelled by the organizer. Reason: ${reason.trim()}`
-      : `"${eventData.title}" has been cancelled by the organizer.`;
-
-    await Promise.all(
-      toNotify.map(async (participant) => {
-        try {
-          const conversationId = await this.getOrCreateConversation(participant.uid);
-          await this.sendMessage(conversationId, message);
-          // Reflect the cancellation in the participant's own view.
-          await setDoc(
-            doc(db, 'users', participant.uid, 'commitments', eventId),
-            { status: 'declined', reason: 'cancelled', updatedAt: new Date() },
-            { merge: true }
-          );
-
-          const copy = describeNotification('event_cancelled', {
-            eventTitle: eventData.title,
-            reason: reason?.trim(),
-          });
-          await this.notify(participant.uid, {
-            ...copy,
-            kind: 'event_cancelled',
-            route: '/activity_detail',
-            params: { eventId },
-          });
-        } catch (error) {
-          // One failed notification must not abort the cancellation.
-          console.warn(`Could not notify ${participant.uid} of cancellation:`, error);
-        }
-      })
-    );
-
-    return { notified: toNotify.length };
+  async cancelEvent(eventId: string, reason?: string): Promise<{ notified: number }> {
+    return callApi('/participation', { action: 'cancel', eventId, reason });
   },
 
-  /** Reopens a cancelled event. */
-  async reopenEvent(eventId: string) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-
-    const eventRef = doc(db, 'events', eventId);
-    const snapshot = await getDoc(eventRef);
-    if (!snapshot.exists()) throw new Error('Event not found');
-    if ((snapshot.data() as any).createdBy !== user.uid) {
-      throw new Error('Only the organizer can reopen this event');
-    }
-
-    await updateDoc(eventRef, {
-      status: 'active',
-      cancelledAt: null,
-      cancellationReason: '',
-      updatedAt: new Date(),
-    });
+  /** Puts a cancelled activity back on, with everyone's place intact. */
+  async reopenEvent(eventId: string): Promise<{ notified: number }> {
+    return callApi('/participation', { action: 'reopen', eventId });
   },
 
   async deleteEvent(eventId: string) {
@@ -720,371 +702,32 @@ const firestoreDataService = {
   // ---------------------------------------------------------------------------
   // Participation
   //
-  // Source of truth is `events/{eventId}/participants/{uid}`. The event document
-  // carries denormalised counters (`attendees`, `pendingCount`, `waitlistCount`)
-  // so feeds can render capacity without reading the subcollection, and
-  // `users/{uid}/commitments/{eventId}` mirrors the row so a user can list their
-  // own participation without querying across every event.
+  // Source of truth is `events/{eventId}/participants/{uid}`. The activity
+  // carries counters (`attendees`, `pendingCount`, `waitlistCount`) so a feed
+  // can show how full it is without reading that list, and
+  // `users/{uid}/commitments/{eventId}` mirrors the row so someone can list
+  // their own activities in one read.
   //
-  // All three are written inside one transaction, which is what makes capacity
-  // safe under concurrent joins.
+  // All of it is written by the server and only read here. See
+  // api/_participation for why.
   // ---------------------------------------------------------------------------
 
-  /**
-   * Joins an event, picking the correct lane: confirmed, awaiting organizer
-   * approval, awaiting payment, or waitlisted when the event is full.
-   */
-  async joinEvent(
-    eventId: string,
-    options?: { paymentCompleted?: boolean }
-  ): Promise<{ status: AttendeeStatus; reason: CommitmentReason }> {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-
-    const profile =
-      (await this.getUserProfile(user.uid)) ||
-      (await this.ensureUserProfileFromAuthUser(user));
-
-    const eventRef = doc(db, 'events', eventId);
-    const participantRef = doc(db, 'events', eventId, 'participants', user.uid);
-    const commitmentRef = doc(db, 'users', user.uid, 'commitments', eventId);
-
-    return runTransaction(db, async (transaction) => {
-      const eventSnap = await transaction.get(eventRef);
-      if (!eventSnap.exists()) throw new Error('Event not found');
-
-      const eventData = eventSnap.data() as any;
-      if (eventData.status === 'cancelled') throw new Error('This event has been cancelled');
-      if (eventData.createdBy === user.uid) throw new Error('You already host this event');
-      if (hasEventEnded(eventData)) throw new Error('This event has already ended');
-
-      const existingSnap = await transaction.get(participantRef);
-      const previousStatus: AttendeeStatus | null = existingSnap.exists()
-        ? normalizeStatus((existingSnap.data() as any).status)
-        : null;
-
-      // Re-joining after being declined is allowed; anything else is a no-op.
-      if (previousStatus && previousStatus !== 'declined') {
-        return {
-          status: previousStatus,
-          reason: ((existingSnap.data() as any).reason || 'direct') as CommitmentReason,
-        };
-      }
-
-      const cost = Number(eventData.cost || 0);
-      const { status, reason } = decideJoinOutcome({
-        confirmedCount: Number(eventData.attendees || 0),
-        maxAttendees: Number(eventData.maxAttendees || 0),
-        cost,
-        requiresApproval: !!eventData.requiresApproval,
-        paymentCompleted: !!options?.paymentCompleted,
-      });
-
-      const paymentStatus: PaymentStatus =
-        cost <= 0 ? 'not_required' : options?.paymentCompleted ? 'completed' : 'pending';
-
-      const now = new Date();
-      const participant: Attendee & { reason: CommitmentReason; updatedAt: any } = {
-        uid: user.uid,
-        name: profile?.displayName || user.displayName || 'User',
-        photoURL: profile?.photoURL || null,
-        avatar: '👤',
-        status,
-        reason,
-        paymentStatus,
-        joinedAt: now,
-        updatedAt: now,
-      };
-
-      transaction.set(participantRef, participant);
-      transaction.set(commitmentRef, {
-        eventId,
-        status,
-        reason,
-        paymentStatus,
-        // Denormalised so the profile can sort and split past/upcoming without
-        // fetching every event document.
-        eventTitle: eventData.title || 'Untitled Event',
-        eventStartsAt: eventData.startsAt || eventData.date || null,
-        organizerUid: eventData.createdBy || null,
-        committedAt: now,
-        updatedAt: now,
-      });
-
-      transaction.update(eventRef, {
-        ...counterDeltaFor(null, status),
-        updatedAt: now,
-      });
-
-      return { status, reason };
-    });
+  /** Asks to join. The answer says which queue, if any, the person is now in. */
+  async joinEvent(eventId: string): Promise<{ status: AttendeeStatus; reason: CommitmentReason }> {
+    return callApi('/participation', { action: 'join', eventId });
   },
 
-  /** Backwards-compatible alias for screens still calling the old name. */
-  async commitToEvent(eventId: string, options?: { paymentCompleted?: boolean }) {
-    return this.joinEvent(eventId, options);
+  /** Gives up a place, or withdraws a request. The next person moves up. */
+  async leaveEvent(eventId: string): Promise<void> {
+    await callApi('/participation', { action: 'leave', eventId });
   },
 
-  /** Leaves an event (or withdraws a request), then backfills from the waitlist. */
-  async leaveEvent(eventId: string) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-
-    const eventRef = doc(db, 'events', eventId);
-    const participantRef = doc(db, 'events', eventId, 'participants', user.uid);
-    const commitmentRef = doc(db, 'users', user.uid, 'commitments', eventId);
-
-    const freedASpot = await runTransaction(db, async (transaction) => {
-      const participantSnap = await transaction.get(participantRef);
-      if (!participantSnap.exists()) {
-        transaction.delete(commitmentRef);
-        return false;
-      }
-
-      const previousStatus = normalizeStatus((participantSnap.data() as any).status);
-      const eventSnap = await transaction.get(eventRef);
-
-      transaction.delete(participantRef);
-      transaction.delete(commitmentRef);
-
-      if (eventSnap.exists()) {
-        transaction.update(eventRef, {
-          ...counterDeltaFor(previousStatus, null),
-          updatedAt: new Date(),
-        });
-      }
-
-      return previousStatus === 'confirmed';
-    });
-
-    if (freedASpot) {
-      // Best effort: a failed promotion must not fail the user's cancellation.
-      await this.promoteFromWaitlist(eventId).catch(() => undefined);
-    }
-  },
-
-  /** Backwards-compatible alias for screens still calling the old name. */
-  async cancelCommitment(eventId: string) {
-    return this.leaveEvent(eventId);
-  },
-
-  /**
-   * Promotes the longest-waiting person into a freed spot.
-   * Called after a cancellation or a capacity increase.
-   */
-  async promoteFromWaitlist(eventId: string): Promise<string | null> {
-    const eventRef = doc(db, 'events', eventId);
-    const eventSnap = await getDoc(eventRef);
-    if (!eventSnap.exists()) return null;
-
-    const eventData = eventSnap.data() as any;
-    const maxAttendees = Number(eventData.maxAttendees || 0);
-    if (maxAttendees > 0 && Number(eventData.attendees || 0) >= maxAttendees) return null;
-
-    // Queried outside the transaction because Firestore transactions cannot run
-    // queries; the transaction below re-checks the row before promoting it.
-    const waitlistSnap = await getDocs(
-      query(
-        collection(db, 'events', eventId, 'participants'),
-        where('status', '==', 'waitlisted')
-      )
-    );
-    if (waitlistSnap.empty) return null;
-
-    const next = waitlistSnap.docs
-      .map((snapshot) => ({ uid: snapshot.id, joinedAt: (snapshot.data() as any).joinedAt }))
-      .sort((a, b) => dateToMillis(a.joinedAt) - dateToMillis(b.joinedAt))[0];
-
-    const participantRef = doc(db, 'events', eventId, 'participants', next.uid);
-    const commitmentRef = doc(db, 'users', next.uid, 'commitments', eventId);
-
-    const promoted = await runTransaction(db, async (transaction) => {
-      const [freshEvent, freshParticipant] = await Promise.all([
-        transaction.get(eventRef),
-        transaction.get(participantRef),
-      ]);
-
-      if (!freshEvent.exists() || !freshParticipant.exists()) return false;
-      if (normalizeStatus((freshParticipant.data() as any).status) !== 'waitlisted') return false;
-
-      const freshData = freshEvent.data() as any;
-      const cap = Number(freshData.maxAttendees || 0);
-      if (cap > 0 && Number(freshData.attendees || 0) >= cap) return false;
-
-      // A paid or approval-gated event promotes into `pending`, not straight in.
-      const participantData = freshParticipant.data() as any;
-      const { status: nextStatus, reason: nextReason } = decidePromotionOutcome({
-        cost: Number(freshData.cost || 0),
-        paymentCompleted: participantData.paymentStatus === 'completed',
-        requiresApproval: !!freshData.requiresApproval,
-      });
-
-      const now = new Date();
-      transaction.update(participantRef, { status: nextStatus, reason: nextReason, updatedAt: now });
-      transaction.set(
-        commitmentRef,
-        { status: nextStatus, reason: nextReason, updatedAt: now },
-        { merge: true }
-      );
-      transaction.update(eventRef, {
-        ...counterDeltaFor('waitlisted', nextStatus),
-        updatedAt: now,
-      });
-
-      return true;
-    });
-
-    if (promoted) {
-      const copy = describeNotification('waitlist_promoted', {
-        eventTitle: (eventData as any).title,
-      });
-      await this.notify(next.uid, {
-        ...copy,
-        kind: 'waitlist_promoted',
-        route: '/activity_detail',
-        params: { eventId },
-      });
-    }
-
-    return promoted ? next.uid : null;
-  },
-
-  /** Organizer-only: accept a pending request. */
   async approveParticipant(eventId: string, participantUid: string) {
-    return this.setParticipantStatus(eventId, participantUid, 'confirmed');
+    return callApi('/participation', { action: 'approve', eventId, participantUid });
   },
 
-  /** Organizer-only: reject a pending request. */
   async declineParticipant(eventId: string, participantUid: string) {
-    return this.setParticipantStatus(eventId, participantUid, 'declined');
-  },
-
-  async setParticipantStatus(
-    eventId: string,
-    participantUid: string,
-    nextStatus: AttendeeStatus
-  ) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-
-    const eventRef = doc(db, 'events', eventId);
-    const participantRef = doc(db, 'events', eventId, 'participants', participantUid);
-    const commitmentRef = doc(db, 'users', participantUid, 'commitments', eventId);
-
-    // Returned from the transaction rather than captured in an outer
-    // variable, which TypeScript cannot narrow across the closure.
-    const notifyOf = await runTransaction(db, async (transaction) => {
-      const eventSnap = await transaction.get(eventRef);
-      if (!eventSnap.exists()) throw new Error('Event not found');
-
-      const eventData = eventSnap.data() as any;
-      if (eventData.createdBy !== user.uid) {
-        throw new Error('Only the organizer can manage attendees');
-      }
-
-      const participantSnap = await transaction.get(participantRef);
-      if (!participantSnap.exists()) throw new Error('Participant not found');
-
-      const previousStatus = normalizeStatus((participantSnap.data() as any).status);
-      if (previousStatus === nextStatus) return null;
-
-      if (nextStatus === 'confirmed') {
-        const cap = Number(eventData.maxAttendees || 0);
-        if (cap > 0 && Number(eventData.attendees || 0) >= cap) {
-          throw new Error('Event is at capacity');
-        }
-
-        // A paid event cannot be approved into a confirmed place until the
-        // money has actually settled, otherwise approving from the organizer
-        // screen would hand out free entry.
-        const participantData = participantSnap.data() as any;
-        if (
-          Number(eventData.cost || 0) > 0 &&
-          participantData.paymentStatus !== 'completed'
-        ) {
-          throw new Error('This person has not completed payment yet');
-        }
-      }
-
-      const now = new Date();
-      transaction.update(participantRef, { status: nextStatus, updatedAt: now });
-      transaction.set(commitmentRef, { status: nextStatus, updatedAt: now }, { merge: true });
-      transaction.update(eventRef, {
-        ...counterDeltaFor(previousStatus, nextStatus),
-        updatedAt: now,
-      });
-
-      return {
-        kind: (nextStatus === 'confirmed'
-          ? 'request_approved'
-          : 'request_declined') as NotificationKind,
-        eventTitle: eventData.title as string | undefined,
-      };
-    });
-
-    // Outside the transaction: a failed notification must not roll back the
-    // decision the organizer just made.
-    if (notifyOf) {
-      const copy = describeNotification(notifyOf.kind, { eventTitle: notifyOf.eventTitle });
-      await this.notify(participantUid, {
-        ...copy,
-        kind: notifyOf.kind,
-        route: '/activity_detail',
-        params: { eventId },
-      });
-    }
-  },
-
-  /** Marks a participant's payment as settled and moves them out of the payment lane. */
-  async markParticipantPaid(eventId: string, participantUid?: string) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-    const targetUid = participantUid || user.uid;
-
-    const eventRef = doc(db, 'events', eventId);
-    const participantRef = doc(db, 'events', eventId, 'participants', targetUid);
-    const commitmentRef = doc(db, 'users', targetUid, 'commitments', eventId);
-
-    await runTransaction(db, async (transaction) => {
-      const eventSnap = await transaction.get(eventRef);
-      if (!eventSnap.exists()) throw new Error('Event not found');
-      const eventData = eventSnap.data() as any;
-
-      const participantSnap = await transaction.get(participantRef);
-      if (!participantSnap.exists()) throw new Error('Participant not found');
-
-      const previousStatus = normalizeStatus((participantSnap.data() as any).status);
-      const cap = Number(eventData.maxAttendees || 0);
-      const isFull = cap > 0 && Number(eventData.attendees || 0) >= cap;
-
-      const nextStatus: AttendeeStatus = eventData.requiresApproval
-        ? 'pending'
-        : isFull && previousStatus !== 'confirmed'
-        ? 'waitlisted'
-        : 'confirmed';
-      const nextReason: CommitmentReason = eventData.requiresApproval
-        ? 'approval'
-        : nextStatus === 'waitlisted'
-        ? 'waitlist'
-        : 'direct';
-
-      const now = new Date();
-      transaction.update(participantRef, {
-        status: nextStatus,
-        reason: nextReason,
-        paymentStatus: 'completed',
-        updatedAt: now,
-      });
-      transaction.set(
-        commitmentRef,
-        { status: nextStatus, reason: nextReason, paymentStatus: 'completed', updatedAt: now },
-        { merge: true }
-      );
-      transaction.update(eventRef, {
-        ...counterDeltaFor(previousStatus, nextStatus),
-        updatedAt: now,
-      });
-    });
+    return callApi('/participation', { action: 'decline', eventId, participantUid });
   },
 
   async getEventParticipants(eventId: string, status?: AttendeeStatus): Promise<Attendee[]> {
@@ -1129,6 +772,21 @@ const firestoreDataService = {
       const data = snap.data() as any;
       return { ...data, eventId: snap.id, status: normalizeStatus(data.status) } as UserCommitment;
     });
+  },
+
+  /**
+   * What someone has been to, for their public profile.
+   *
+   * Read from the lists of who took part, which only the server writes, so
+   * nobody can dress up their own history.
+   */
+  async getAttendedEvents(uid: string): Promise<any[]> {
+    const rows = await getDocs(query(collectionGroup(db, 'participants'), where('uid', '==', uid)));
+    const eventIds = rows.docs
+      .filter((snap) => normalizeStatus(snap.data().status) === 'confirmed')
+      .map((snap) => snap.ref.parent.parent!.id);
+    const events = await Promise.all(eventIds.map((id) => this.getEvent(id)));
+    return events.filter((event: any) => event && event.status !== 'removed' && hasEventEnded(event));
   },
 
   async getUserCommitment(eventId: string): Promise<UserCommitment | null> {
@@ -1195,23 +853,9 @@ const firestoreDataService = {
     );
     const result = await getDocs(conversationsQuery);
 
-    const conversations: ConversationSummary[] = result.docs.map((snapshot) => {
-      const data = snapshot.data();
-      const participantIds: string[] = data.participantIds || [];
-      const otherUserId = participantIds.find((id) => id !== user.uid) || user.uid;
-      const otherProfile = data.participantProfiles?.[otherUserId] || {};
-
-      return {
-        id: snapshot.id,
-        participantIds,
-        otherUserId,
-        otherUserName: otherProfile.displayName || 'User',
-        otherUserPhotoURL: otherProfile.photoURL || null,
-        lastMessage: data.lastMessage || '',
-        lastMessageSenderId: data.lastMessageSenderId || '',
-        updatedAt: data.updatedAt,
-      };
-    });
+    const conversations = result.docs.map((snap) =>
+      toConversationSummary(snap.id, snap.data(), user.uid)
+    );
 
     return conversations.sort((a, b) => dateToMillis(b.updatedAt) - dateToMillis(a.updatedAt));
   },
@@ -1266,22 +910,8 @@ const firestoreDataService = {
       updatedAt: new Date(),
     });
 
-    const recipient = participantIds.find((id) => id !== user.uid);
-    if (recipient) {
-      const me = await this.getUserProfile(user.uid).catch(() => null);
-      const copy = describeNotification('new_message', {
-        personName: me?.displayName || 'New message',
-        // The preview is trimmed: a notification should say enough to decide
-        // whether to open it, not reproduce the whole message.
-        reason: trimmedText.length > 90 ? `${trimmedText.slice(0, 90)}…` : trimmedText,
-      });
-      await this.notify(recipient, {
-        ...copy,
-        kind: 'new_message',
-        route: '/chats',
-        params: { conversationId },
-      });
-    }
+    // Best effort: the message is delivered whether or not they are nudged.
+    callApi('/notify-message', { conversationId }).catch(() => undefined);
 
     return messageRef.id;
   },
@@ -1289,6 +919,15 @@ const firestoreDataService = {
   // ---------------------------------------------------------------------------
   // Realtime chat
   // ---------------------------------------------------------------------------
+
+  /** Records that you have this conversation open, which clears its dot. */
+  async markConversationRead(conversationId: string) {
+    const user = auth.currentUser;
+    if (!user) return;
+    await updateDoc(doc(db, 'conversations', conversationId), {
+      [`readAt.${user.uid}`]: new Date(),
+    });
+  },
 
   /** Live message stream for an open conversation. */
   subscribeToConversationMessages(
@@ -1322,23 +961,9 @@ const firestoreDataService = {
     return onSnapshot(
       query(collection(db, 'conversations'), where('participantIds', 'array-contains', user.uid)),
       (snapshot) => {
-        const conversations: ConversationSummary[] = snapshot.docs.map((snap) => {
-          const data = snap.data() as any;
-          const participantIds: string[] = data.participantIds || [];
-          const otherUserId = participantIds.find((id) => id !== user.uid) || user.uid;
-          const otherProfile = data.participantProfiles?.[otherUserId] || {};
-
-          return {
-            id: snap.id,
-            participantIds,
-            otherUserId,
-            otherUserName: otherProfile.displayName || 'User',
-            otherUserPhotoURL: otherProfile.photoURL || null,
-            lastMessage: data.lastMessage || '',
-            lastMessageSenderId: data.lastMessageSenderId || '',
-            updatedAt: data.updatedAt,
-          };
-        });
+        const conversations = snapshot.docs.map((snap) =>
+          toConversationSummary(snap.id, snap.data(), user.uid)
+        );
 
         onChange(conversations.sort((a, b) => dateToMillis(b.updatedAt) - dateToMillis(a.updatedAt)));
       },
@@ -1368,7 +993,6 @@ const firestoreDataService = {
       rateeRole: 'organizer' | 'attendee';
       qualityId: string;
       qualityLabel: string;
-      qualityEmoji: string;
       stars?: number;
       comment?: string;
     }[]
@@ -1392,7 +1016,6 @@ const firestoreDataService = {
           rateeRole: entry.rateeRole,
           qualityId: entry.qualityId,
           qualityLabel: entry.qualityLabel,
-          qualityEmoji: entry.qualityEmoji,
           stars: entry.stars,
           comment: entry.comment?.trim() || '',
           createdAt: new Date(),
@@ -1562,161 +1185,17 @@ const firestoreDataService = {
   // documents referencing a uid that no longer resolves to anyone.
   // ---------------------------------------------------------------------------
 
-  /** Everything about the current user, erased. Irreversible. */
-  async deleteAccountAndData(onStep?: (step: string) => void) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-    const uid = user.uid;
-
-    const step = (label: string) => onStep?.(label);
-
-    // 1. Cancel every event they host so attendees are told, then remove it.
-    step('Cancelling your events');
-    const hosted = (await this.getEvents({ organizerId: uid })) as any[];
-    for (const event of hosted) {
-      try {
-        if (event.status !== 'cancelled' && !hasEventEnded(event)) {
-          await this.cancelEvent(String(event.id), 'The organizer deleted their account');
-        }
-        // Participant rows live under the event, so clear them before the event.
-        const participants = await this.getEventParticipants(String(event.id));
-        await Promise.all(
-          participants.map((participant) =>
-            deleteDoc(doc(db, 'events', String(event.id), 'participants', participant.uid)).catch(
-              () => undefined
-            )
-          )
-        );
-        await deleteDoc(doc(db, 'events', String(event.id)));
-      } catch (error) {
-        console.warn(`Could not fully remove event ${event.id}:`, error);
-      }
-    }
-
-    // 2. Withdraw from events they joined, so counters stay correct.
-    step('Leaving events you joined');
-    const commitments = await this.getUserCommitments().catch(() => []);
-    for (const commitment of commitments) {
-      await this.leaveEvent(String(commitment.eventId)).catch(() => undefined);
-    }
-
-    // 3. Ratings they wrote and ratings about them. Both identify the person.
-    step('Removing ratings');
-    const [written, received] = await Promise.all([
-      getDocs(query(collection(db, 'ratings'), where('raterUid', '==', uid))).catch(() => null),
-      getDocs(query(collection(db, 'ratings'), where('rateeUid', '==', uid))).catch(() => null),
-    ]);
-    await Promise.all(
-      [...(written?.docs || []), ...(received?.docs || [])].map((snap) =>
-        deleteDoc(snap.ref).catch(() => undefined)
-      )
-    );
-
-    // 4. Conversations and their messages.
-    step('Removing your messages');
-    const conversations = await getDocs(
-      query(collection(db, 'conversations'), where('participantIds', 'array-contains', uid))
-    ).catch(() => null);
-
-    for (const conversation of conversations?.docs || []) {
-      try {
-        const messages = await getDocs(
-          collection(db, 'conversations', conversation.id, 'messages')
-        );
-        await Promise.all(messages.docs.map((snap) => deleteDoc(snap.ref).catch(() => undefined)));
-        await deleteDoc(conversation.ref);
-      } catch (error) {
-        console.warn(`Could not remove conversation ${conversation.id}:`, error);
-      }
-    }
-
-    // 5. Uploaded files.
-    step('Deleting uploaded files');
-    for (const prefix of [`avatars/${uid}`, `events/${uid}`, `audio/${uid}`]) {
-      try {
-        const listing = await listAll(storageRef(storage, prefix));
-        await Promise.all(listing.items.map((item) => deleteObject(item).catch(() => undefined)));
-      } catch (error) {
-        console.warn(`Could not clear ${prefix}:`, error);
-      }
-    }
-
-    // 6. The profile document and its sub-collections.
-    step('Removing your profile');
-    for (const sub of ['favorites', 'commitments', 'createdEvents', 'ratedEvents', 'blocked', 'joinedEvents']) {
-      try {
-        const snapshot = await getDocs(collection(db, 'users', uid, sub));
-        await Promise.all(snapshot.docs.map((snap) => deleteDoc(snap.ref).catch(() => undefined)));
-      } catch {
-        // Sub-collection may not exist; nothing to clear.
-      }
-    }
-    await deleteDoc(doc(db, 'users', uid)).catch(() => undefined);
-
-    // 7. Finally the login itself. Needs a recent sign-in, which is why the UI
-    //    asks for the password first.
-    step('Closing your account');
-    await authService.deleteAuthAccount();
+  /** Everything about the current user, erased. Irreversible. See api/account. */
+  async deleteAccountAndData(): Promise<void> {
+    await callApi('/account', { action: 'delete' });
+    await signOut(auth).catch(() => undefined);
   },
 
   // ---------------------------------------------------------------------------
   // Notifications
   //
-  // A record is written for every notable event. The record is what the
-  // in-app inbox reads, and works on every platform; push delivery is layered
-  // on top for native only.
+  // Written by the server (api/_notify) and only read here.
   // ---------------------------------------------------------------------------
-
-  /**
-   * Writes a notification for someone.
-   * Never throws: a failed notification must not roll back the action that
-   * caused it, such as approving an attendee.
-   */
-  async notify(
-    targetUid: string,
-    input: {
-      kind: NotificationKind;
-      title: string;
-      body: string;
-      route?: string;
-      params?: Record<string, string>;
-    }
-  ): Promise<void> {
-    try {
-      const ref = doc(collection(db, 'users', targetUid, 'notifications'));
-      await setDoc(ref, {
-        id: ref.id,
-        kind: input.kind,
-        title: input.title,
-        body: input.body,
-        route: input.route || null,
-        params: input.params || null,
-        readAt: null,
-        createdAt: new Date(),
-      });
-    } catch (error) {
-      console.warn(`Could not notify ${targetUid}:`, error);
-    }
-
-    // Push delivery is a best-effort layer on top of the record. It reaches
-    // iOS and Android only; on web the inbox is the delivery mechanism.
-    try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) return;
-      await fetch(`${PAYMENTS_API_BASE_URL}/send-push`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          targetUid,
-          title: input.title,
-          body: input.body,
-          data: { route: input.route, ...(input.params || {}) },
-        }),
-      });
-    } catch {
-      // No endpoint in local dev, and a failed push must never surface.
-    }
-  },
 
   /** Live inbox, newest first. */
   subscribeToNotifications(
@@ -1774,24 +1253,6 @@ const firestoreDataService = {
     }
   },
 
-  async recordPayment(eventId: string, amount: number, method: 'stripe' | 'card' | 'paypal', status: 'pending' | 'completed' = 'completed') {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-
-    const paymentRef = doc(collection(db, 'payments'));
-    await setDoc(paymentRef, {
-      id: paymentRef.id,
-      eventId,
-      payerUid: user.uid,
-      amount,
-      method,
-      status,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    return paymentRef.id;
-  },
 };
 
 /**
