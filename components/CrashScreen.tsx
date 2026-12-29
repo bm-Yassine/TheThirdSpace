@@ -18,7 +18,7 @@ export default function CrashScreen({ error, retry }: ErrorBoundaryProps) {
   }, [error]);
 
   return (
-    <View style={styles.screen}>
+    <View role="main" style={styles.screen}>
       <Mark size={64} core={Color.coral} />
       <Text accessibilityRole="header" style={[Type.title, styles.center, { color: Color.text }]}>
         That didn’t work

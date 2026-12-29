@@ -124,7 +124,7 @@ export default function ProfileScreen() {
       belowHeader={
         <View accessibilityRole="tablist" style={styles.row}>
           {TABS.map((item) => (
-            <Choice key={item.key} label={item.label} selected={tab === item.key} onPress={() => setTab(item.key)} />
+            <Choice key={item.key} as="tab" label={item.label} selected={tab === item.key} onPress={() => setTab(item.key)} />
           ))}
         </View>
       }

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Color, Radius, Type } from '../constants/design';
 import { Choice } from './ui/Chip';
-import { eased } from './ui/web';
+import { arrowKeys, eased, stateOf } from './ui/web';
 
 /**
  * Choosing a day, a time and how long.
@@ -101,7 +101,7 @@ export default function EventScheduleField({
 
   return (
     <View style={{ gap: 14 }}>
-      <ScrollView ref={dayRow} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+      <ScrollView ref={dayRow} {...arrowKeys} accessibilityRole="radiogroup" accessibilityLabel="Day" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {days.map((day) => {
           const on = day.key === value.date;
           const ink = on ? Color.onIndigo : Color.text;
@@ -111,7 +111,8 @@ export default function EventScheduleField({
               onPress={() => onChange({ ...value, date: day.key })}
               onLayout={({ nativeEvent }) => on && bring('day', day.key, nativeEvent.layout.x)}
               accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
+              {...stateOf({ checked: on })}
+              tabIndex={on ? 0 : -1}
               accessibilityLabel={`${day.name} ${day.number} ${day.month}`}
               style={({ pressed }) => [styles.day, eased, on && styles.on, pressed && { transform: [{ scale: 0.95 }] }]}
             >
@@ -123,7 +124,7 @@ export default function EventScheduleField({
         })}
       </ScrollView>
 
-      <ScrollView ref={timeRow} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+      <ScrollView ref={timeRow} {...arrowKeys} accessibilityRole="radiogroup" accessibilityLabel="Start time" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {times.map((slot) => {
           const on = slot === value.time;
           return (
@@ -132,7 +133,8 @@ export default function EventScheduleField({
               onPress={() => onChange({ ...value, time: slot })}
               onLayout={({ nativeEvent }) => on && bring('time', slot, nativeEvent.layout.x)}
               accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
+              {...stateOf({ checked: on })}
+              tabIndex={on ? 0 : -1}
               accessibilityLabel={`Starts at ${at(slot)}`}
               style={({ pressed }) => [styles.time, eased, on && styles.on, pressed && { transform: [{ scale: 0.95 }] }]}
             >

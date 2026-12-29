@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import { Choice } from '../components/ui/Chip';
@@ -141,11 +141,12 @@ export default function LegalScreen() {
   return (
     <Screen
       back
+      reading
       title="Privacy and terms"
       belowHeader={
         <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 8 }}>
-          <Choice label="Privacy" selected={tab === 'privacy'} onPress={() => setTab('privacy')} />
-          <Choice label="Terms" selected={tab === 'terms'} onPress={() => setTab('terms')} />
+          <Choice as="tab" label="Privacy" selected={tab === 'privacy'} onPress={() => setTab('privacy')} />
+          <Choice as="tab" label="Terms" selected={tab === 'terms'} onPress={() => setTab('terms')} />
         </View>
       }
     >
@@ -160,7 +161,11 @@ export default function LegalScreen() {
         </Section>
       ))}
       <Text style={[Type.small, { color: Color.text3 }]}>
-        The Third Space is an independent project. Questions can go to {CONTACT}.
+        The Third Space is an independent project. Questions can go to{' '}
+        <Text accessibilityRole="link" onPress={() => Linking.openURL(`mailto:${CONTACT}`)} style={{ color: Color.indigoInk }}>
+          {CONTACT}
+        </Text>
+        .
       </Text>
     </Screen>
   );

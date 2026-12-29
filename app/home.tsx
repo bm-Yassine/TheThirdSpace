@@ -57,7 +57,7 @@ export default function HomeScreen() {
 
   const overPhoto = rendered === 'discover';
   return (
-    <View style={[styles.screen, { backgroundColor: overPhoto ? Night.ground : Color.ground }]}>
+    <View role="main" style={[styles.screen, { backgroundColor: overPhoto ? Night.ground : Color.ground }]}>
       <Animated.View
         style={{
           flex: 1,

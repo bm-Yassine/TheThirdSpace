@@ -43,4 +43,10 @@ describe('visual identity', () => {
     const own = linesMatching(screens, /#[0-9a-f]{3,8}\b/i).filter((line) => !/#(EA4335|4285F4|FBBC05|34A853)/.test(line));
     assert.deepEqual(own, []);
   });
+
+  it('says the state of a control in a way browsers hear', () => {
+    // React Native Web drops accessibilityState; stateOf() in ui/web does not.
+    const lost = linesMatching(screens, /accessibilityState[=:]/).filter((line) => !line.startsWith('components/ui/web.ts'));
+    assert.deepEqual(lost, []);
+  });
 });

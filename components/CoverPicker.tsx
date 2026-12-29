@@ -8,6 +8,7 @@ import Icon from './Icon';
 import { Choice } from './ui/Chip';
 import Field from './ui/Field';
 import Sheet from './ui/Sheet';
+import { stateOf } from './ui/web';
 
 /** Picking a background from the library. Opens on the activity's own kind. */
 export default function CoverPicker({
@@ -71,7 +72,7 @@ export default function CoverPicker({
             onPress={() => onSelect(cover)}
             accessibilityRole="button"
             accessibilityLabel={cover.label}
-            accessibilityState={{ selected: cover.id === selectedId }}
+            {...stateOf({ pressed: cover.id === selectedId })}
             style={({ pressed }) => [styles.tile, pressed && { transform: [{ scale: 0.97 }] }]}
           >
             <Image

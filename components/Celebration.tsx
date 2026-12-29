@@ -62,8 +62,9 @@ export default function Celebration({ moment, onDone }: { moment: Moment; onDone
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onDone}>
-      <Pressable style={styles.screen} onPress={onDone} accessibilityLabel="Close">
+    <Modal aria-label={say.title} visible transparent animationType="fade" onRequestClose={onDone}>
+      {/* Pressing anywhere closes it. The buttons inside are what a keyboard or screen reader uses. */}
+      <Pressable style={styles.screen} onPress={onDone} tabIndex={-1}>
         <View style={styles.stage}>
           {confirmed &&
             !reduced &&

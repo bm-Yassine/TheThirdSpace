@@ -105,7 +105,7 @@ export default function EventFilterBar({
       >
         <Icon name="sort" size={17} color={Color.text3} />
         {SORTS.map((option) => (
-          <Choice key={option.key} label={option.label} selected={sort === option.key} onPress={() => onSort(option.key)} />
+          <Choice key={option.key} as="radio" label={option.label} selected={sort === option.key} onPress={() => onSort(option.key)} />
         ))}
       </ScrollView>
 

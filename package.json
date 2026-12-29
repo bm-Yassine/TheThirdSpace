@@ -10,7 +10,7 @@
     "lint": "expo lint",
     "test": "tsx --test lib/__tests__/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes",
+    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes,storage",
     "add-track": "node scripts/add-music-track.mjs"
   },
   "dependencies": {

@@ -30,9 +30,9 @@ export default function AlertHost() {
   const pair = request.buttons.length === 2;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={leave}>
+    <Modal aria-label={request.title} visible transparent animationType="fade" onRequestClose={leave}>
       <View style={styles.wrap}>
-        <Pressable style={styles.scrim} onPress={leave} accessibilityLabel="Dismiss" />
+        <Pressable style={styles.scrim} onPress={leave} accessibilityRole="button" accessibilityLabel="Dismiss" />
         <View accessibilityRole="alert" accessibilityViewIsModal style={styles.dialog}>
           <Text accessibilityRole="header" style={[Type.heading, { color: Color.text }]}>
             {request.title}

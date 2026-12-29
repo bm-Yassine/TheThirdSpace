@@ -34,7 +34,7 @@ import EventMediaBackground, { primaryMedia } from '../EventMediaBackground';
 import Icon, { type IconName } from '../Icon';
 import Button, { IconButton } from '../ui/Button';
 import Ring, { Loader } from '../ui/Ring';
-import { eased, web } from '../ui/web';
+import { eased, stateOf, web } from '../ui/web';
 import { useSixSeconds } from './useSixSeconds';
 import ViewSwitcher, { type ViewMode } from './ViewSwitcher';
 
@@ -646,7 +646,7 @@ function SoundButton({
     <Pressable
       onPress={onPress}
       accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
+      {...stateOf({ checked: on })}
       accessibilityLabel={hasSong ? 'Song' : 'Sound, no song on this one'}
       style={({ pressed }) => [styles.sound, Glass.panel, eased, pressed && { transform: [{ scale: 0.94 }] }]}
     >

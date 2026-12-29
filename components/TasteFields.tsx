@@ -5,7 +5,7 @@ import { Color, Radius, Type } from '../constants/design';
 import { TRAITS, type Personality } from '../lib/personality';
 import { CATEGORIES } from '../lib/taxonomy';
 import { Choice } from './ui/Chip';
-import { eased } from './ui/web';
+import { eased, stateOf } from './ui/web';
 
 /** What someone is into, as the twelve kinds of activity. */
 export function InterestsField({
@@ -57,7 +57,7 @@ export function PersonalityField({
                   // Pressing the chosen one again takes it back.
                   onPress={() => onChange({ ...value, [trait.id]: on ? undefined : option.value })}
                   accessibilityRole="radio"
-                  accessibilityState={{ checked: on }}
+                  {...stateOf({ checked: on })}
                   accessibilityLabel={`${option.label}. ${option.hint}`}
                   style={({ pressed }) => [
                     styles.option,

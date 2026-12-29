@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { Color, Glass, Night, Radius, TouchTarget, Type } from '../../constants/design';
 import Icon, { type IconName } from '../Icon';
 import { Loader } from './Ring';
-import { eased, web, type PressState } from './web';
+import { eased, type PressState, stateOf, web } from './web';
 
 type Variant = 'primary' | 'secondary' | 'quiet' | 'danger' | 'glass' | 'light' | 'joined';
 
@@ -62,9 +62,9 @@ export default function Button({
       disabled={off}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
-      accessibilityState={{ disabled: off, busy }}
-      style={(state) => {
-        const { pressed, hovered } = state as PressState;
+      {...stateOf({ disabled: off, busy })}
+      style={(press) => {
+        const { pressed, hovered } = press as PressState;
         return [
           styles.box,
           small && styles.small,
@@ -132,7 +132,7 @@ export function IconButton({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={badge ? `${label}, ${badge} new` : label}
-      accessibilityState={{ disabled: !!disabled }}
+      {...stateOf({ disabled })}
       hitSlop={size < 44 ? (44 - size) / 2 : 0}
       style={(state) => [
         { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' },

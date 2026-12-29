@@ -144,7 +144,7 @@ export default function ActivityScreen() {
     ]);
 
   return (
-    <View style={styles.screen}>
+    <View role="main" style={styles.screen}>
       <PageTitle>{event.title}</PageTitle>
       <ScrollView contentContainerStyle={{ paddingBottom: 130 + insets.bottom }}>
         <View style={styles.hero}>

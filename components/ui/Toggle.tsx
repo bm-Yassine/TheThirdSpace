@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Color } from '../../constants/design';
-import { eased } from './web';
+import { eased, stateOf } from './web';
 
 /** On or off. */
 export default function Toggle({
@@ -21,7 +21,7 @@ export default function Toggle({
       onPress={() => onChange(!value)}
       disabled={disabled}
       accessibilityRole="switch"
-      accessibilityState={{ checked: value, disabled }}
+      {...stateOf({ checked: value, disabled })}
       accessibilityLabel={label}
       hitSlop={10}
       style={[styles.track, eased, value && { backgroundColor: Color.indigo }, disabled && { opacity: 0.5 }]}

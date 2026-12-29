@@ -106,6 +106,7 @@ export default function LoginScreen() {
 
   return (
     <KeyboardAvoidingView
+      role="main"
       style={styles.screen}
       behavior={Platform.select({ ios: 'padding', default: undefined })}
     >

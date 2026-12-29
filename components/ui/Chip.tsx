@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Color, Radius, Type, wash, type Hue } from '../../constants/design';
 import Icon, { type IconName } from '../Icon';
-import { eased, type PressState } from './web';
+import { eased, type PressState, stateOf } from './web';
 
 /** A choice in a set: a filter, an interest, a sort order. */
 export function Choice({
@@ -12,6 +12,7 @@ export function Choice({
   onPress,
   icon,
   onRemove,
+  as = 'button',
 }: {
   label: string;
   selected?: boolean;
@@ -19,13 +20,17 @@ export function Choice({
   icon?: IconName;
   /** Shows a cross; pressing the chip removes it. */
   onRemove?: () => void;
+  /** What it is part of: a set of tabs, or a group where only one can be on. */
+  as?: 'button' | 'tab' | 'radio';
 }) {
   const ink = selected ? Color.onIndigo : Color.text;
   return (
     <Pressable
       onPress={onRemove ?? onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: !!selected }}
+      accessibilityRole={as}
+      {...stateOf(
+        as === 'tab' ? { selected: !!selected } : as === 'radio' ? { checked: !!selected } : onRemove ? {} : { pressed: !!selected }
+      )}
       accessibilityLabel={onRemove ? `Remove ${label}` : label}
       style={(state) => [
         styles.choice,

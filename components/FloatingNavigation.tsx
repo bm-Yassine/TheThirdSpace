@@ -10,7 +10,7 @@ import { useUnreadChats } from '../lib/useUnreadChats';
 import Icon, { type IconName } from './Icon';
 import { CountDot } from './ui/Button';
 import Loop from './ui/Loop';
-import { eased, web, type PressState } from './ui/web';
+import { eased, type PressState, stateOf, web } from './ui/web';
 
 export type NavButton = 'home' | 'create' | 'favorites' | 'chats' | 'profile';
 
@@ -73,7 +73,7 @@ export default function FloatingNavigation({
             key={button.id}
             onPress={() => go(button)}
             accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
+            {...stateOf({ selected: active })}
             accessibilityLabel={
               button.id === 'chats' && unread ? `${button.label}, ${unread} unread` : button.label
             }

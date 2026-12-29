@@ -6,7 +6,7 @@ import type { Coords } from '../lib/geo';
 import { TILE, latToY, lonToX, xToLon, yToLat, zoomToFit } from '../lib/mercator';
 import Icon, { type IconName } from './Icon';
 import { IconButton } from './ui/Button';
-import { eased, web } from './ui/web';
+import { eased, stateOf, web } from './ui/web';
 
 /**
  * A small map built from OpenStreetMap's own picture tiles.
@@ -158,7 +158,7 @@ export default function TileMap({
             onPress={() => onMarkerPress?.(marker)}
             accessibilityRole="button"
             accessibilityLabel={marker.label}
-            accessibilityState={{ selected: !!marker.selected }}
+            {...stateOf({ pressed: !!marker.selected })}
             style={[styles.pin, { left: at.left - 80, top: at.top - 52 }]}
           >
             <View style={[styles.bubble, eased, marker.selected && { backgroundColor: Color.indigo, borderColor: Color.indigo }]}>

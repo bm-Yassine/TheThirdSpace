@@ -18,6 +18,7 @@ import PageTitle from '../PageTitle';
 import Enter from './Enter';
 import { IconButton } from './Button';
 import { Loader } from './Ring';
+import { web } from './web';
 
 /**
  * The frame every page outside the feed sits in: the ground, the header, one
@@ -33,6 +34,7 @@ export default function Screen({
   footer,
   scroll = true,
   embedded = false,
+  reading = false,
   contentStyle,
   children,
 }: {
@@ -49,6 +51,8 @@ export default function Screen({
   scroll?: boolean;
   /** Inside a sheet, which already has the title and the gutters. */
   embedded?: boolean;
+  /** Mostly text: lets the keyboard reach it, to scroll. */
+  reading?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
 }) {
@@ -59,7 +63,7 @@ export default function Screen({
       : () => (router.canGoBack() ? router.back() : router.replace('/home'));
 
   return (
-    <View style={styles.screen}>
+    <View role={embedded ? undefined : 'main'} style={styles.screen}>
       {!embedded && <PageTitle>{title}</PageTitle>}
       {!embedded && (
         <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
@@ -89,6 +93,7 @@ export default function Screen({
 
       {scroll ? (
         <ScrollView
+          {...(reading ? web({ tabIndex: 0 }) : null)}
           style={{ flex: 1 }}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[

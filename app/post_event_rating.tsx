@@ -12,7 +12,7 @@ import Enter from '../components/ui/Enter';
 import Mark from '../components/ui/Mark';
 import Ring from '../components/ui/Ring';
 import Screen, { Empty, Loading } from '../components/ui/Screen';
-import { eased } from '../components/ui/web';
+import { eased, stateOf } from '../components/ui/web';
 import { Color, Radius, Type, wash } from '../constants/design';
 import { showAlert } from '../lib/alert';
 import { useAuth } from '../lib/auth';
@@ -169,7 +169,7 @@ export default function RatingScreen() {
                 key={quality.id}
                 onPress={() => setSaid({ ...said, [person.uid]: { ...answer, quality } })}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
+                {...stateOf({ checked: on })}
                 accessibilityLabel={quality.label}
                 style={({ pressed }) => [
                   styles.quality,
@@ -198,7 +198,7 @@ export default function RatingScreen() {
                     key={value}
                     onPress={() => setSaid({ ...said, [person.uid]: { ...answer, stars: value } })}
                     accessibilityRole="radio"
-                    accessibilityState={{ checked: value === (answer.stars ?? 5) }}
+                    {...stateOf({ checked: value === (answer.stars ?? 5) })}
                     accessibilityLabel={`${value} out of 5`}
                     hitSlop={5}
                     style={{ padding: 3 }}

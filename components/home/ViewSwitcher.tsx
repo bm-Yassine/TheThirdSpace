@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Color, Glass, Night, backdropBlur } from '../../constants/design';
 import Icon, { type IconName } from '../Icon';
-import { eased } from '../ui/web';
+import { eased, stateOf } from '../ui/web';
 
 export type ViewMode = 'discover' | 'cards' | 'map';
 
@@ -36,7 +36,7 @@ export default function ViewSwitcher({
             key={item.id}
             onPress={() => onChange(item.id)}
             accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
+            {...stateOf({ selected: on })}
             accessibilityLabel={item.label}
             style={({ pressed }) => [styles.button, eased, on && { backgroundColor: overPhoto ? Night.text : Color.indigo }, pressed && { opacity: 0.7 }]}
           >

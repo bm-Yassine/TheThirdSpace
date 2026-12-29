@@ -8,7 +8,7 @@ import { Color, Space, Type } from '../constants/design';
 
 export default function NotFoundScreen() {
   return (
-    <View style={styles.screen}>
+    <View role="main" style={styles.screen}>
       <Mark size={64} core="transparent" breathing />
       <Text accessibilityRole="header" style={[Type.title, styles.center, { color: Color.text }]}>
         Nothing at this address
