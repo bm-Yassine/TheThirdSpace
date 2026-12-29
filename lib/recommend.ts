@@ -1,6 +1,8 @@
 import { getEventStart } from './eventTime';
-import { distanceToEvent, type Coords } from './geo';
+import { distanceToEvent, formatDistance, type Coords } from './geo';
+import { personalityScore, type Personality } from './personality';
 import type { Event } from './types';
+import { weatherReason, weatherScore, type Weather } from './weather';
 
 /**
  * Ranking for the Discover feed.
@@ -27,9 +29,28 @@ export type RecommendContext = {
   typicalSpend?: number;
   /** Event ids already seen, so the feed does not repeat itself. */
   seenEventIds?: Set<string>;
-  /** Optional, and only meaningful for outdoor events in the next few days. */
-  weather?: { condition: 'good' | 'poor'; withinDays: number } | null;
+  /** How they like to go out, from onboarding. */
+  personality?: Personality | null;
+  /** Kinds of activity they have been to, lowercased. */
+  pastTypes?: ReadonlySet<string>;
+  /** The forecast for an activity's time and place, when there is one. */
+  weatherFor?: (event: Event) => Weather | null;
+  /** How many people going they have been to something with before. */
+  familiarCount?: (event: Event) => number;
 };
+
+export type ReasonKind =
+  | 'people'
+  | 'interest'
+  | 'personality'
+  | 'weather'
+  | 'near'
+  | 'soon'
+  | 'filling'
+  | 'rated'
+  | 'free';
+
+export type Reason = { kind: ReasonKind; text: string };
 
 /** The per-signal values behind a score, each 0..1. */
 export type FeatureVector = {
@@ -40,6 +61,9 @@ export type FeatureVector = {
   reputation: number;
   priceFit: number;
   novelty: number;
+  personality: number;
+  weather: number;
+  familiar: number;
 };
 
 export const FEATURE_KEYS: (keyof FeatureVector)[] = [
@@ -50,13 +74,16 @@ export const FEATURE_KEYS: (keyof FeatureVector)[] = [
   'reputation',
   'priceFit',
   'novelty',
+  'personality',
+  'weather',
+  'familiar',
 ];
 
 export type ScoredEvent = {
   event: Event;
   score: number;
-  /** Human-readable, in the order they contributed most. */
-  reasons: string[];
+  /** Why it is here, most telling first. */
+  reasons: Reason[];
   /**
    * The raw signal values. Logged with each impression so the weights can
    * eventually be fitted against real outcomes — a single composite score
@@ -81,6 +108,9 @@ export const DEFAULT_WEIGHTS: FeatureVector = {
   reputation: 0.9,
   priceFit: 0.7,
   novelty: 0.6,
+  personality: 1.8,
+  weather: 1.5,
+  familiar: 1.4,
 };
 
 let WEIGHTS: FeatureVector = { ...DEFAULT_WEIGHTS };
@@ -200,18 +230,11 @@ export const priceFitScore = (event: Event, typicalSpend = 15) => {
 export const noveltyScore = (event: Event, seen?: Set<string>) =>
   seen?.has(String(event.id)) ? 0.2 : 1;
 
-/**
- * Weather only bears on outdoor events, and only within the forecast horizon.
- * Beyond about three days a forecast is noise, so it is ignored rather than
- * pretended to be useful.
- */
-export const weatherPenalty = (event: Event, weather: RecommendContext['weather']) => {
-  if (!weather || weather.condition === 'good' || weather.withinDays > 3) return 0;
+/** People you have met going is the strongest nudge there is; two is plenty. */
+export const familiarScore = (count: number) => clamp01(count / 2);
 
-  const tags = [...(event.tags || []), event.type].filter(Boolean).map((t) => normalise(String(t)));
-  const isOutdoor = tags.some((t) => ['outdoor', 'outdoors', 'park', 'beach', 'hiking', 'garden'].includes(t));
-  return isOutdoor ? 0.8 : 0;
-};
+const familiarReason = (count: number) =>
+  count === 1 ? 'Someone you’ve met is going' : `${count} people you’ve met are going`;
 
 export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent {
   const interest = interestScore(event, context.interests, context.affinityTags);
@@ -225,39 +248,16 @@ export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent
   const price = priceFitScore(event, context.typicalSpend);
   const novelty = noveltyScore(event, context.seenEventIds);
 
-  const contributions: { key: string; value: number; reason: string }[] = [
-    {
-      key: 'interest',
-      value: WEIGHTS.interest * interest.score,
-      reason: interest.matched.length
-        ? `Matches your interest in ${interest.matched.slice(0, 2).join(' and ')}`
-        : '',
-    },
-    {
-      key: 'proximity',
-      value: WEIGHTS.proximity * proximity.score,
-      reason:
-        proximity.km !== null && proximity.km < 5
-          ? `Close by${proximity.km < 1 ? '' : ` — ${proximity.km.toFixed(1)} km`}`
-          : '',
-    },
-    { key: 'timing', value: WEIGHTS.timing * timing, reason: timing >= 1 ? 'Happening soon' : '' },
-    {
-      key: 'social',
-      value: WEIGHTS.socialProof * social,
-      reason: social > 0.7 ? 'Filling up' : '',
-    },
-    {
-      key: 'reputation',
-      value: WEIGHTS.reputation * reputation,
-      reason: reputation > 0.75 ? 'Well-rated organizer' : '',
-    },
-    { key: 'price', value: WEIGHTS.priceFit * price, reason: Number(event.cost || 0) === 0 ? 'Free' : '' },
-    { key: 'novelty', value: WEIGHTS.novelty * novelty, reason: '' },
-  ];
-
-  const raw = contributions.reduce((total, c) => total + c.value, 0);
-  const penalty = weatherPenalty(event, context.weather);
+  const personality = personalityScore(
+    event,
+    context.personality,
+    context.now,
+    context.pastTypes
+  );
+  const forecast = context.weatherFor?.(event) ?? null;
+  const weather = weatherScore(event, forecast);
+  const familiarCount = context.familiarCount?.(event) ?? 0;
+  const familiar = familiarScore(familiarCount);
 
   const features: FeatureVector = {
     interest: interest.score,
@@ -267,17 +267,45 @@ export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent
     reputation,
     priceFit: price,
     novelty,
+    personality: personality.score,
+    weather,
+    familiar,
   };
 
-  const reasons = contributions
-    .filter((c) => c.reason)
-    .sort((a, b) => b.value - a.value)
-    .map((c) => c.reason)
-    .slice(0, 2);
+  const score = FEATURE_KEYS.reduce((total, key) => total + WEIGHTS[key] * features[key], 0);
 
-  if (penalty > 0) reasons.push('Outdoors — check the forecast');
+  // Shown strongest first. Weather is worth a mention whichever way it cuts,
+  // since it changes what someone brings even when it does not change whether
+  // they go, so its place does not depend on how much it added.
+  const skyLine = weatherReason(event, forecast);
+  const candidates: { reason: Reason; strength: number }[] = [];
+  const offer = (kind: ReasonKind, text: string | null | false, strength: number) => {
+    if (text) candidates.push({ reason: { kind, text }, strength });
+  };
+  offer('people', familiarCount > 0 && familiarReason(familiarCount), 10);
+  offer(
+    'interest',
+    interest.matched.length > 0 && `Because you like ${interest.matched.slice(0, 2).join(' and ')}`,
+    WEIGHTS.interest * interest.score
+  );
+  offer('weather', skyLine, 1.7);
+  offer('personality', personality.reason, WEIGHTS.personality * personality.score);
+  offer(
+    'near',
+    proximity.km !== null && proximity.km < 5 && `${formatDistance(proximity.km)} away`,
+    WEIGHTS.proximity * proximity.score
+  );
+  offer('filling', social > 0.7 && 'Filling up', WEIGHTS.socialProof * social);
+  offer('soon', timing >= 1 && 'Happening soon', 0.9);
+  offer('rated', reputation > 0.75 && 'Well-rated host', WEIGHTS.reputation * reputation);
+  offer('free', Number(event.cost || 0) === 0 && 'Free', 0.5);
 
-  return { event, score: Math.max(0, raw - penalty), reasons, features };
+  const reasons = candidates
+    .sort((a, b) => b.strength - a.strength)
+    .slice(0, 3)
+    .map(({ reason }) => reason);
+
+  return { event, score, reasons, features };
 }
 
 /** Ranks a feed, highest first. */

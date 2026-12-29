@@ -1,3 +1,5 @@
+import type { IconName } from '../components/glyphs';
+
 /**
  * The shared vocabulary of interests, event types and tags.
  *
@@ -11,23 +13,26 @@ export type InterestCategory = {
   id: string;
   /** Shown to users, and stored on the profile and on events. */
   label: string;
+  icon: IconName;
+  /** People and warmth, the shared space, or out and about. */
+  hue: 'indigo' | 'coral' | 'mint';
   /** Tags an event in this category typically carries. */
   related: string[];
 };
 
 export const CATEGORIES: InterestCategory[] = [
-  { id: 'music', label: 'Music', related: ['Live Music', 'Concert', 'DJ', 'Jazz', 'Gig', 'Nightlife'] },
-  { id: 'food', label: 'Food & Drink', related: ['Dinner', 'Supper Club', 'Cooking', 'Wine', 'Coffee', 'Brunch'] },
-  { id: 'sports', label: 'Sports', related: ['Running', 'Football', 'Climbing', 'Cycling', 'Yoga', 'Swimming'] },
-  { id: 'arts', label: 'Arts & Culture', related: ['Exhibition', 'Gallery', 'Theatre', 'Film', 'Museum', 'Photography'] },
-  { id: 'outdoor', label: 'Outdoor', related: ['Hiking', 'Park', 'Beach', 'Garden', 'Picnic', 'Walking'] },
-  { id: 'wellness', label: 'Health & Wellness', related: ['Yoga', 'Meditation', 'Running', 'Pilates', 'Wellbeing'] },
-  { id: 'learning', label: 'Learning', related: ['Workshop', 'Talk', 'Language', 'Book Club', 'Course'] },
-  { id: 'tech', label: 'Technology', related: ['Hackathon', 'Meetup', 'Startup', 'Coding', 'AI'] },
-  { id: 'games', label: 'Games', related: ['Board Games', 'Chess', 'Trivia', 'Gaming', 'Pub Quiz'] },
-  { id: 'social', label: 'Social', related: ['Drinks', 'Meetup', 'Party', 'Hangout', 'Networking'] },
-  { id: 'making', label: 'Making', related: ['Ceramics', 'Craft', 'Woodwork', 'Painting', 'Sewing'] },
-  { id: 'wellbeing', label: 'Volunteering', related: ['Community', 'Charity', 'Clean-up', 'Mutual Aid'] },
+  { id: 'music', label: 'Music', icon: 'music', hue: 'indigo', related: ['Live Music', 'Concert', 'DJ', 'Jazz', 'Gig', 'Nightlife'] },
+  { id: 'food', label: 'Food & Drink', icon: 'food', hue: 'coral', related: ['Dinner', 'Supper Club', 'Cooking', 'Wine', 'Coffee', 'Brunch'] },
+  { id: 'sports', label: 'Sports', icon: 'sports', hue: 'mint', related: ['Running', 'Football', 'Climbing', 'Cycling', 'Yoga', 'Swimming'] },
+  { id: 'arts', label: 'Arts & Culture', icon: 'arts', hue: 'coral', related: ['Exhibition', 'Gallery', 'Theatre', 'Film', 'Museum', 'Photography'] },
+  { id: 'outdoor', label: 'Outdoor', icon: 'outdoor', hue: 'mint', related: ['Hiking', 'Park', 'Beach', 'Garden', 'Picnic', 'Walking'] },
+  { id: 'wellness', label: 'Health & Wellness', icon: 'wellness', hue: 'mint', related: ['Yoga', 'Meditation', 'Running', 'Pilates', 'Wellbeing'] },
+  { id: 'learning', label: 'Learning', icon: 'learning', hue: 'indigo', related: ['Workshop', 'Talk', 'Language', 'Book Club', 'Course'] },
+  { id: 'tech', label: 'Technology', icon: 'tech', hue: 'indigo', related: ['Hackathon', 'Meetup', 'Startup', 'Coding', 'AI'] },
+  { id: 'games', label: 'Games', icon: 'games', hue: 'indigo', related: ['Board Games', 'Chess', 'Trivia', 'Gaming', 'Pub Quiz'] },
+  { id: 'social', label: 'Social', icon: 'social', hue: 'coral', related: ['Drinks', 'Meetup', 'Party', 'Hangout', 'Networking'] },
+  { id: 'making', label: 'Making', icon: 'making', hue: 'coral', related: ['Ceramics', 'Craft', 'Woodwork', 'Painting', 'Sewing'] },
+  { id: 'wellbeing', label: 'Volunteering', icon: 'helping', hue: 'mint', related: ['Community', 'Charity', 'Clean-up', 'Mutual Aid'] },
 ];
 
 /** The event-type picker in event creation. */

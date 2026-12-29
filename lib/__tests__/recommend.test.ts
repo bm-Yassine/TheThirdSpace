@@ -10,7 +10,6 @@ import {
   scoreEvent,
   socialProofScore,
   timingScore,
-  weatherPenalty,
   type RecommendContext,
 } from '../recommend';
 import type { Event } from '../types';
@@ -157,22 +156,53 @@ describe('priceFitScore', () => {
   });
 });
 
-describe('weatherPenalty', () => {
-  it('penalises an outdoor event in poor weather within the forecast window', () => {
-    const p = weatherPenalty(makeEvent({ tags: ['Outdoor'] }), { condition: 'poor', withinDays: 1 });
-    assert.ok(p > 0);
+describe('weather in the ranking', () => {
+  const picnic = makeEvent({ id: 'picnic', type: 'Outdoor' });
+  const museum = makeEvent({ id: 'museum', type: 'Arts & Culture' });
+  const sky = (value: 'clear' | 'rain') => () => ({ sky: value, temperature: 18, daysAhead: 1 }) as const;
+
+  it('puts the indoor activity first when it will rain', () => {
+    const ranked = rankEvents([picnic, museum], context({ weatherFor: sky('rain') }));
+    assert.equal(ranked[0].event.id, 'museum');
   });
 
-  it('leaves indoor events alone', () => {
-    assert.equal(weatherPenalty(makeEvent({ tags: ['Indoor'] }), { condition: 'poor', withinDays: 1 }), 0);
+  it('puts the outdoor activity first under a clear sky', () => {
+    const ranked = rankEvents([museum, picnic], context({ weatherFor: sky('clear') }));
+    assert.equal(ranked[0].event.id, 'picnic');
   });
 
-  it('ignores forecasts beyond the horizon, where they are noise', () => {
-    assert.equal(weatherPenalty(makeEvent({ tags: ['Outdoor'] }), { condition: 'poor', withinDays: 9 }), 0);
+  it('says so', () => {
+    const wet = scoreEvent(picnic, context({ weatherFor: sky('rain') }));
+    assert.ok(wet.reasons.some((r) => r.kind === 'weather' && r.text === 'Rain likely, 18°'));
   });
 
-  it('does nothing without weather data', () => {
-    assert.equal(weatherPenalty(makeEvent({ tags: ['Outdoor'] }), null), 0);
+  it('changes nothing without a forecast', () => {
+    const [a, b] = [scoreEvent(picnic, context()), scoreEvent(picnic, context({ weatherFor: () => null }))];
+    assert.equal(a.score, b.score);
+  });
+});
+
+describe('personality in the ranking', () => {
+  it('puts a small table ahead of a crowd for someone who likes few people', () => {
+    const table = makeEvent({ id: 'table', maxAttendees: 6 });
+    const crowd = makeEvent({ id: 'crowd', maxAttendees: 80 });
+    const quiet = rankEvents([crowd, table], context({ personality: { crowd: -1 } }));
+    const loud = rankEvents([table, crowd], context({ personality: { crowd: 1 } }));
+    assert.equal(quiet[0].event.id, 'table');
+    assert.equal(loud[0].event.id, 'crowd');
+  });
+});
+
+describe('familiar faces in the ranking', () => {
+  it('lifts an activity people you have met are going to, and leads with it', () => {
+    const known = makeEvent({ id: 'known', tags: ['Live Music'] });
+    const other = makeEvent({ id: 'other', tags: ['Live Music'] });
+    const ranked = rankEvents(
+      [other, known],
+      context({ interests: ['Live Music'], familiarCount: (e) => (e.id === 'known' ? 2 : 0) })
+    );
+    assert.equal(ranked[0].event.id, 'known');
+    assert.deepEqual(ranked[0].reasons[0], { kind: 'people', text: '2 people you’ve met are going' });
   });
 });
 
@@ -213,12 +243,12 @@ describe('rankEvents', () => {
       context({ interests: ['Live Music'], coords: PARIS })
     );
     assert.ok(top.reasons.length > 0, 'every recommendation should carry a reason');
-    assert.ok(top.reasons.some((r) => r.includes('Live Music')));
+    assert.ok(top.reasons.some((r) => r.text === 'Because you like Live Music'));
   });
 
   it('never returns a negative score', () => {
     const grim = makeEvent({ tags: ['Outdoor'], startsAt: hoursFromNow(-5), cost: 500 });
-    const [scored] = rankEvents([grim], context({ weather: { condition: 'poor', withinDays: 1 } }));
+    const [scored] = rankEvents([grim], context({ weatherFor: () => ({ sky: 'rain', temperature: 2, daysAhead: 0 }) }));
     assert.ok(scored.score >= 0);
   });
 
