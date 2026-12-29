@@ -16,7 +16,11 @@ on_local_firebase() {
 case "$1" in
   test) on_local_firebase "npx tsx --test --test-force-exit --test-concurrency=1 local/*.test.ts" ;;
   site)
-    EXPO_PUBLIC_LOCAL_DATABASE=true EXPO_PUBLIC_DEMO_MODE=false npx expo export -p web --clear --output-dir .local/site
+    # A cache of its own. Expo keeps settings in its shared one, so without this
+    # the next ordinary build would quietly point at a database that is off.
+    mkdir -p .local/cache
+    TMPDIR="$PWD/.local/cache" EXPO_PUBLIC_LOCAL_DATABASE=true EXPO_PUBLIC_DEMO_MODE=false \
+      npx expo export -p web --clear --output-dir .local/site
     on_local_firebase "npx tsx local/site.ts" ;;
   *) echo "Use: npm run test:local, or npm run local"; exit 1 ;;
 esac

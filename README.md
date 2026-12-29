@@ -1,6 +1,6 @@
 # The Third Space
 
-**Find what's happening around you.** A mobile-first event discovery app — scroll a full-screen feed of local events, join them, pay for them, chat with organizers, and rate each other afterwards.
+**Find what's happening around you.** A mobile-first event discovery app — scroll a full-screen feed of local events, join them, chat with organizers, and rate each other afterwards.
 
 **Live:** [thethirdspaceapp.com](https://thethirdspaceapp.com) · **Design:** [`design/`](design/) — Figma to shipped app, all in-house
 
@@ -15,14 +15,14 @@
 | | |
 |---|---|
 | **Discover** | One activity fills the screen and swaps every six seconds, song included. Ordered by interests, weather, personality, distance and familiar faces, and it says why. Also as cards to search, filter and sort, and on a map. No account needed. |
-| **Create** | Day, time, length, place, price and tags. A photo, a video or a library cover, and a song with the six seconds chosen by ear. |
-| **Join** | Instantly, on approval, paid, or from a waitlist that moves by itself. |
-| **Pay** | Stripe Checkout in euros, with the price read server-side so it can't be tampered with. |
+| **Create** | Day, time, length, place and tags. A photo, a video or a library cover, and a song with the six seconds chosen by ear. |
+| **Join** | Instantly, on approval, or from a waitlist that moves by itself. The exact address comes with your place. |
+| **Pay** | Stripe Checkout in euros, with the price read server-side so it can't be tampered with. Built, and switched off while activities are free. |
 | **Host** | Approve or decline, edit, call off, message people. Everyone affected is told. |
 | **Chat** | Realtime one-to-one messaging, with unread dots. |
 | **Rate** | Afterwards, hosts and guests say what stood out about each other. |
 | **Come back** | Stamps, levels, a public history, people you've met, and a next pick after every rating. |
-| **Moderate** | Reports, takedowns, suspensions and refunds owed, on a private page. |
+| **Stay safe** | Blocking works both ways. Reports, takedowns and suspensions on a private moderation page. |
 
 ---
 
@@ -50,6 +50,8 @@ A few decisions worth calling out, because they're the ones that took thought.
 **The state machine is separate from the database.** `lib/participation.ts` holds the join, promote and counter decisions as pure functions. The server applies them, and the tests run both against an in-memory Firestore, including a check that counters return to zero across every transition and its reverse.
 
 **A payment counts once.** Stripe can deliver the same event twice, and the success page reports it too. Both go through one transaction keyed on the checkout session, so a repeat does nothing, and money that arrives after a place is gone is listed as owed back.
+
+**An address is its own record.** An activity is public, so it carries only the area and a position rounded to about a kilometre. The exact place sits in a document of its own, which the rules open to the host and to people with a confirmed place.
 
 **One palette, two modes.** Colours are CSS variables set before the first paint from the device's own light or dark setting. Tests check their contrast, and fail on emoji, borrowed icons or a stray hex value.
 
@@ -81,6 +83,13 @@ npm run typecheck
 npm run lint
 ```
 
+The security rules and every signed-in flow run against a throwaway Firebase on your own machine. It needs Java and the Firebase tools (`npm install -g firebase-tools`), and never touches the live project.
+
+```bash
+npm run test:local   # rules and flows, about 20 seconds
+npm run local        # the whole site with test accounts, on http://localhost:5055
+```
+
 ---
 
 ## Configuration
@@ -107,7 +116,7 @@ Rules and indexes are version-controlled:
 npm run deploy:rules
 ```
 
-Rules are written so that people write only their own documents, email addresses stay private, participation and payments change only through the server, hosting needs a confirmed email, and messages can't be altered once sent.
+Rules are written so that people write only their own documents, email addresses stay private, an activity's address is for people with a place, participation and payments change only through the server, hosting needs a confirmed email, and messages can't be altered once sent.
 
 ---
 
@@ -125,6 +134,7 @@ lib/                      Logic with no screen attached, and its tests
   participation.ts        Join, promote and counter decisions
 Backend/firebase.ts       Firebase setup and what the browser may read or write
 api/                      Vercel functions: joining, payments, email, moderation
+local/                    Tests and a test site on a local Firebase
 firestore.rules           Security rules
 ```
 
@@ -132,7 +142,7 @@ firestore.rules           Security rules
 
 ## Status
 
-Everything above is built. Every screen has been checked in demo mode, in light and dark, and 362 tests cover the logic, the server and the visual identity. The current security rules have not been run yet; that is the main step left before launch.
+Everything above is built. 370 tests cover the logic, the server and the visual identity, and 63 more run the security rules and every signed-in flow against a local Firebase. What is left is the launch itself.
 
 [`ROADMAP.md`](ROADMAP.md) has what is next and the known limitations.
 

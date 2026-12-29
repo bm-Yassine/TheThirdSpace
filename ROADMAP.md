@@ -10,16 +10,17 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 
 **Looking around, no account needed**
 - Activity view: one activity at a time, swapping every six seconds with its song. Hold or pause to stop the clock
-- Ordered by interests, distance, personality, timing, weather, familiar faces, how full it is, the host's reputation, price and novelty, with the reasons shown
-- Cards: search, filters, and sorting by soonest, nearest, price or popular
+- Ordered by interests, distance, personality, timing, weather, familiar faces, how full it is, the host's reputation and novelty, with the reasons shown
+- Cards: search, filters, and sorting by soonest, nearest or popular
 - Map, "near me", and share links that preview as the activity they point to
 
 **Joining**
-- Instant, on approval, paid, or a waitlist that moves by itself, all decided on the server
-- Stripe Checkout in euros, with the price read on the server and refunds owed kept as a list
+- Instant, on approval, or a waitlist that moves by itself, all decided on the server
+- The exact address only once you have a place; everyone else sees the area
+- Stripe Checkout in euros, built and tested, switched off while activities are free
 
 **Hosting**
-- Day, time, length, place, places, price, approval, tags
+- Day, time, length, place, places, approval, tags
 - A photo, a video or one of 36 library covers; a library track or your own, with the six seconds chosen by ear
 - Editing, calling off, approving, declining, messaging
 
@@ -27,7 +28,7 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 - One-to-one chat with unread dots
 - Ratings in both directions, and a public history for everyone
 - Stamps, four levels, familiar faces, and a next pick after every rating
-- Reporting, blocking, and a private moderation page
+- Reporting, blocking that works both ways, and a private moderation page
 
 **Reaching people**
 - An inbox in the app
@@ -41,11 +42,11 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 
 ## Before launch
 
-1. **Run it against a real database.** Every screen has been checked in demo mode and the server logic is unit-tested, but the security rules have never run, on an emulator or live, in their current form.
-2. Deploy the rules and indexes.
-3. Connect an email service.
-4. Turn on App Check, so scripts cannot flood the app.
-5. Put real activities in it.
+1. Deploy the app together with its rules and indexes. Both are tested on a local Firebase; neither is live yet.
+2. Connect an email service.
+3. Turn on App Check, so scripts cannot flood the app.
+4. Put real activities in it.
+5. Walk through it once more on the live site.
 
 ---
 
@@ -54,7 +55,7 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 - Learn the feed's weights from what people actually open and join. `lib/signals.ts` already records it
 - Load each screen's code only when it is opened
 - Recurring activities
-- Automatic refunds and payouts to hosts
+- Paid activities, with automatic refunds and payouts to hosts
 
 ## Decided against, for now
 
@@ -66,7 +67,7 @@ and weekly streaks.
 ## Known limitations
 
 - **The privacy policy and terms have not been reviewed by a lawyer.** They describe what the app does; they are a starting point, not legal advice.
-- **Ticket money is collected by the platform.** Paying hosts and refunding guests is done by hand.
-- **Blocking is one-directional in the feed.** The blocked person can still see the blocker's activities.
+- **Paid activities are switched off.** The platform would be holding ticket money, which needs professional advice first.
+- **Blocking hides, it cannot erase.** Activities are public, so someone who is blocked can still see them signed out, with the area and not the address.
 - **The feed is fetched, then sorted on the device.** Fine at this size; it needs a server query once there are thousands of activities.
 - **The daily emails go out once a day**, so an activity added in the afternoon for the same evening gets no reminder.

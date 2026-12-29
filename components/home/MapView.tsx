@@ -65,6 +65,15 @@ export default function MapView({
 
   const selected = placed.find((event) => String(event.id) === selectedId);
   const unplaced = events.length - placed.length;
+  const note = ['denied', 'unavailable'].includes(nearby.status)
+    ? 'Your location is switched off. You can allow it in your browser’s settings.'
+    : !placed.length
+      ? 'Nothing to show on the map yet.'
+      : unplaced === 0
+        ? 'Pins show the area. You get the address with your place.'
+        : unplaced === 1
+          ? 'Pins show the area. 1 more activity isn’t on the map.'
+          : `Pins show the area. ${unplaced} more aren’t on the map.`;
 
   if (loading) {
     return (
@@ -86,15 +95,8 @@ export default function MapView({
 
       <View style={[styles.top, { top: insets.top + 14 }]}>
         <ViewSwitcher mode={viewMode} onChange={setViewMode} />
+        {!selected && <Note text={note} />}
       </View>
-
-      {['denied', 'unavailable'].includes(nearby.status) && !selected && (
-        <Note text="Your location is switched off. You can allow it in your browser’s settings." />
-      )}
-      {!placed.length && <Note text="Nothing to show on the map yet." />}
-      {placed.length > 0 && unplaced > 0 && !selected && nearby.status !== 'denied' && (
-        <Note text={unplaced === 1 ? '1 more activity isn’t on the map.' : `${unplaced} more aren’t on the map.`} />
-      )}
 
       {!!selected && (
         <Enter key={selected.id} style={styles.sheet}>
@@ -118,7 +120,7 @@ function Note({ text }: { text: string }) {
 
 const styles = StyleSheet.create({
   wait: { flex: 1, justifyContent: 'center', backgroundColor: Color.ground },
-  top: { position: 'absolute', alignSelf: 'center' },
+  top: { position: 'absolute', alignSelf: 'center', alignItems: 'center', gap: 10, pointerEvents: 'box-none' },
   sheet: {
     position: 'absolute',
     left: Space.gutter,
@@ -129,9 +131,7 @@ const styles = StyleSheet.create({
   },
   dismiss: { position: 'absolute', top: -14, right: -6 },
   note: {
-    position: 'absolute',
-    bottom: 112,
-    alignSelf: 'center',
+    pointerEvents: 'none',
     maxWidth: 300,
     paddingHorizontal: 16,
     paddingVertical: 10,

@@ -4,27 +4,28 @@ Written 16 November 2026 from an audit of the code, the live site and every
 screen. This is the working document: phases get ticked off here as they land.
 
 **Where it stands, 29 December 2026.** Everything you asked for and every extra
-you approved is built. All screens have been looked at in demo mode, light and
-dark, and 362 tests pass. What is missing is proof against the real thing: the
-new security rules have never run, no signed-in flow has touched the real
-database, and no real email has been sent. That needs the steps in section 6.
+you approved is built. Every flow now runs against a real database and the real
+security rules, on a local copy with test accounts: 63 tests, plus a walk
+through the site in a browser. Another 370 tests cover the logic and the look.
+Still unproven: the live site, which runs the November version until you push,
+and real emails, which need the account in section 6.
 
 ---
 
 ## 1. What the app does
 
-**Built** = done, tested or checked in demo mode. Nothing here is proven on the
-live site yet; that is Phase 0 and the last part of Phase 5.
+**Built** = done and tested, on a local copy of the database where it needs one.
+Nothing here is proven on the live site yet; that is the last part of Phase 5.
 
 ### Looking around (no account needed)
 
 | Functionality | Status |
 |---|---|
 | **Activity view**: one activity fills the screen with its photo or video, and swaps every 6 seconds together with its song. Hold or pause to stop, swipe to move, tap for sound | Built |
-| Ordered by interests, distance, personality, timing, weather, people you've met, how full it is, the host's reputation, price and novelty. Says why each one is there | Built |
-| **Cards**: blurred backgrounds, search, filters, and sorting by soonest, nearest, price or popular | Built |
-| **Map** with "near me" | Built |
-| **Activity page**: song with its credit, forecast for outdoor things, host, who is going | Built |
+| Ordered by interests, distance, personality, timing, weather, people you've met, how full it is, the host's reputation and novelty. Says why each one is there | Built |
+| **Cards**: blurred backgrounds, search, filters, and sorting by soonest, nearest or popular | Built |
+| **Map** with "near me". Pins show the area, not the address | Built |
+| **Activity page**: song with its credit, forecast for outdoor things, host, who is going. The exact address shows only once you have a place | Built |
 | Share link that previews as that activity | Built |
 
 ### Account
@@ -40,18 +41,19 @@ live site yet; that is Phase 0 and the last part of Phase 5.
 
 | Functionality | Status |
 |---|---|
-| Join instantly, ask the host, pay in euros, or wait in line. The next person moves up by themselves | Built |
-| Give up a place; money owed back is listed for you | Built |
+| Join instantly, ask the host, or wait in line. The next person moves up by themselves | Built |
+| Give up a place | Built |
+| Paid activities in euros, with money owed back listed for you | Built, switched off for launch |
 | Save for later | Built |
 
 ### Hosting
 
 | Functionality | Status |
 |---|---|
-| Create: name, type, day, time, length, place, places, price, approval, tags | Built |
+| Create: name, type, day, time, length, place, places, approval, tags | Built |
 | One photo or video, yours or one of 36 covers; a song, yours or one of 14, with the six seconds chosen by ear | Built |
 | Edit, call off, reopen; everyone with a place is told | Built |
-| Approve, decline, see who paid, message people | Built |
+| Approve, decline, message people | Built |
 
 ### People
 
@@ -61,7 +63,8 @@ live site yet; that is Phase 0 and the last part of Phase 5.
 | Rate each other afterwards | Built |
 | Anyone's history: hosted, been to, what people say | Built |
 | **Rewards**: 12 stamps, four levels as a ring around your picture, familiar faces, and a next pick after rating | Built |
-| Report or block someone | Built |
+| Report someone | Built |
+| Block someone: neither sees the other's activities, they can't join or write, and they lose any place at yours. They aren't told | Built |
 
 ### Hearing about things
 
@@ -106,8 +109,8 @@ live site yet; that is Phase 0 and the last part of Phase 5.
 
 ## 3. Audit — launch problems that were not on your list
 
-*As found on 16 November. Fixed: B2 to B9 (B2 and B11 take effect when the rules
-are deployed; B3 still means paying hosts and refunding by hand). Open: B1, B10, B11.*
+*As found on 16 November. Fixed: B1 to B9 (B2 takes effect when the rules are
+deployed; B3 no longer applies while activities are free). Open: B10, B11.*
 
 | # | Problem | Why it matters |
 |---|---|---|
@@ -131,15 +134,15 @@ Each phase ends with the app deployable and with a stated proof.
 
 ### Phase 0 — A test bed, so "works" means something
 
-- [ ] Point the app at the Firebase emulators (auth, database, storage) behind a flag
-- [ ] A seed script: a handful of accounts and activities in known states
-- [ ] Walk every flow as real test accounts in a browser: sign up → onboard →
+- [x] Point the app at the Firebase emulators (auth, database, storage) behind a flag
+- [x] A seed script: a handful of accounts and activities in known states
+- [x] Walk every flow as real test accounts in a browser: sign up → onboard →
       create → join → request/approve → waitlist/promote → leave → chat → end
       the activity → rate both ways → delete account
-- [ ] Security-rule tests for every collection, including "user A cannot read user B's private data"
-- **Proof:** a pass/fail table of every flow, and every failure fixed.
-- **Needs you:** Java and the Firebase tools installed (section 6). Without
-  them I can keep verifying screens in demo mode, but not the real data path.
+- [x] Security-rule tests for every collection, including "user A cannot read user B's private data"
+- **Proof:** `npm run test:local`, 63 of 63 on 29 December. It found two faults
+  that would have reached people; both are fixed (section 9). To click around
+  yourself: `npm run local`, then http://localhost:5055.
 
 ### Phase 1 — Safe to open to the public (no visible redesign)
 
@@ -225,18 +228,18 @@ Direction: **Dusk and Daylight**, following the device's own setting.
 
 ## 6. Things only you can do
 
-In this order.
+In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 
 | | What | Why |
 |---|---|---|
-| 1 | `brew install openjdk` and `npm install -g firebase-tools` | Lets me run the rules and every signed-in flow locally with test accounts, before anyone relies on them |
-| 2 | Push, then `npm run deploy:rules` | The new app and the new rules belong together. Until both are out, the live site keeps its old rules, and emails stay readable |
+| 1 | Java and the Firebase tools | Done, 29 December |
+| 2 | Push, then `npm run deploy:rules` | The new app and the new rules belong together. Until both are out, the live site keeps its old rules, and email addresses stay readable |
 | 3 | In Vercel: `MODERATOR_EMAILS`, and `CRON_SECRET` (any long random text) | Opens `/moderation` to you; guards the daily job |
 | 4 | Resend account, verify `thethirdspaceapp.com`, then `RESEND_API_KEY` in Vercel | No email is sent without it. The free plan sends 100 a day |
 | 5 | Google Cloud Console: restrict the Firebase web key to your domains | The real fix for the key warning you were emailed about |
 | 6 | Firebase Console: App Check, with a reCAPTCHA key for the site | Stops scripts flooding the app (B10). I add the code once the key exists |
 | 7 | Create the first 10 to 15 real activities | An empty feed is the worst first impression |
-| 8 | Live Stripe keys, if paid activities are part of the launch | Test keys cannot take real money |
+| 8 | Check that your Vercel account has your real name and contact details | The legal notice leaves your name out, which the law allows only if the host knows who you are |
 | | Listen to the 14 tracks | I checked their licences, not their sound. "Extinquish this Flame" may be spoken word |
 
 ## 7. Decisions — made 16 November 2026
@@ -254,7 +257,12 @@ In this order.
 5. **Notifications outside the app are by email only for now** — no browser
    push (X2 declined). Reminders and the weekly nudge are emails; the in-app
    bell stays. Needs an email-sending account (section 6).
-6. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
+6. **Launch with free activities only** (29 December). The payment code stays,
+   switched off. Reopening it takes `EXPO_PUBLIC_PAID_ACTIVITIES=true` and one
+   line in the rules, after advice on holding other people's money.
+7. **Addresses and blocking** (29 December): the exact address is for people with
+   a place, and blocking works both ways.
+8. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
    service (X7), native store builds (X8).
 
 ## 8. Done means
@@ -271,6 +279,13 @@ In this order.
   validation rule, was wrong.
 - **Nobody could ever be moved up from a waitlist**, and people could mark
   themselves as paid. Both came from deciding places in the browser.
+- **Joining something you couldn't join hung for over three minutes** instead of
+  saying why: a called-off activity, a finished one, or your own. The database
+  took the refusal for a passing fault and kept trying. Found on the local copy.
+- **After confirming an email, hosting was still refused for up to an hour.** The
+  sign-in had to be renewed first. Found on the local copy.
+- **The map's credit to OpenStreetMap was hidden behind the navigation.** Their
+  terms ask for it to be seen.
 - **A repeated payment message could return a removed person's place.** Payments
   now count once, and money that arrives too late is listed as owed.
 - **Switches and choices never told screen readers whether they were on.**

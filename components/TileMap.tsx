@@ -220,10 +220,11 @@ const styles = StyleSheet.create({
   },
   stem: { width: 3, height: 10, borderBottomLeftRadius: 3, borderBottomRightRadius: 3, backgroundColor: Color.text2 },
   controls: { position: 'absolute', right: 14, bottom: 124, gap: 10 },
+  // Clear of the navigation: OpenStreetMap asks for its credit to be seen.
   credit: {
     position: 'absolute',
     left: 8,
-    bottom: 6,
+    bottom: 100,
     fontSize: 10,
     paddingHorizontal: 6,
     borderRadius: 5,

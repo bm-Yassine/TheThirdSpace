@@ -39,7 +39,7 @@
 |---|---|
 | **Six seconds each** | An activity fills the screen with its photo or video and six seconds of its song, then the next one takes over. Hold or pause to stop the clock |
 | **Ordered for you** | By interests, weather, personality, distance, timing and people you've met. It says why: *"Because you like Cooking"* |
-| **Ordered by you** | Cards sort by soonest, nearest, price or popular. Their pictures are blurred and silent |
+| **Ordered by you** | Cards sort by soonest, nearest or popular. Their pictures are blurred and silent |
 
 <!-- ─────────────────────────────────────────────────────────────
      YOUR WORDS: why three views instead of one list?
@@ -59,7 +59,7 @@
 </tr>
 <tr>
 <td align="center"><b>Event detail</b><br><sub>State-aware call to action</sub></td>
-<td align="center"><b>Checkout</b><br><sub>Stripe, in euros, price fixed server-side</sub></td>
+<td align="center"><b>Checkout</b><br><sub>Stripe, in euros. Built, off while activities are free</sub></td>
 <td align="center"><b>Manage attendees</b><br><sub>Approvals, payment, waitlist</sub></td>
 </tr>
 </table>
