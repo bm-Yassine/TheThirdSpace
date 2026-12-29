@@ -8,6 +8,7 @@ import { demoModerate } from './demoModeration';
 import { hasEventEnded } from './eventTime';
 import type { ModerationAction, ModerationQueue } from './moderation';
 import { counterChanges, decideApprovalOutcome, decideJoinOutcome } from './participation';
+import { publicPlace } from './place';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from './types';
 import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } from '../Backend/firebase';
 
@@ -88,10 +89,19 @@ export const demoService = {
     return delay(demoEventList().filter((event: any) => event.createdBy === DEMO_UID));
   },
 
-  async createEvent(eventData: any) {
+  async getPlace(eventId: string) {
+    const id = String(eventId);
+    const mayKnow =
+      demoState.events.get(id)?.createdBy === DEMO_UID || demoState.commitments.get(id)?.status === 'confirmed';
+    return delay((mayKnow && demoState.places.get(id)) || null);
+  },
+
+  async createEvent({ place, ...eventData }: any) {
     const id = `demo-created-${Date.now()}`;
+    demoState.places.set(id, place);
     demoState.events.set(id, {
       ...eventData,
+      ...publicPlace(place),
       id,
       createdBy: DEMO_UID,
       attendees: 0,
@@ -103,7 +113,9 @@ export const demoService = {
     return delay(id);
   },
 
-  async updateEvent(eventId: string, updates: any) {
+  async updateEvent(eventId: string, { place, ...changes }: any) {
+    if (place) demoState.places.set(String(eventId), place);
+    const updates = { ...changes, ...(place && publicPlace(place)) };
     const event = demoState.events.get(String(eventId));
     if (!event) throw new Error('Event not found');
 
@@ -399,6 +411,10 @@ export const demoService = {
   },
 
   async getBlockedUserIds() {
+    return delay([] as string[]);
+  },
+
+  async getHiddenHosts() {
     return delay([] as string[]);
   },
 

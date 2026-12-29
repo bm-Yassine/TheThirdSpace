@@ -19,11 +19,21 @@ export type PlaceSuggestion = {
   name: string;
   /** Full address for disambiguation. */
   address: string;
+  /** Only the part of town, for people who do not have a place yet. */
+  area: string;
   latitude: number;
   longitude: number;
 };
 
 export type GeoBias = { latitude: number; longitude: number };
+
+const townOf = (at: any): string | undefined => at.city || at.town || at.village || at.municipality;
+
+const areaParts = (at: any): string[] => [
+  at.quarter || at.suburb || at.city_district,
+  [at.postcode, townOf(at)].filter(Boolean).join(' '),
+  at.country_code && at.country_code !== 'fr' ? at.country : '',
+];
 
 /**
  * "Quartier de l’Arsenal, 75004 Paris", rather than every administrative level
@@ -31,18 +41,22 @@ export type GeoBias = { latitude: number; longitude: number };
  */
 const shortAddress = (name: string, entry: any): string => {
   const at = entry.address ?? {};
-  const town = at.city || at.town || at.village || at.municipality;
-  const parts = [
-    [at.house_number, at.road].filter(Boolean).join(' '),
-    at.quarter || at.suburb || at.city_district,
-    [at.postcode, town].filter(Boolean).join(' '),
-    at.country_code && at.country_code !== 'fr' ? at.country : '',
-  ].filter((part) => part && part !== name);
+  const town = townOf(at);
+  const parts = [[at.house_number, at.road].filter(Boolean).join(' '), ...areaParts(at)].filter(
+    (part) => part && part !== name
+  );
   if (town) return [...new Set(parts)].join(', ');
   return String(entry.display_name || '')
     .split(', ')
     .filter((part, index) => index > 0 || part !== name)
     .join(', ');
+};
+
+/** The same without the street or the name of the place. */
+const areaOf = (entry: any): string => {
+  const at = entry.address ?? {};
+  if (townOf(at)) return [...new Set(areaParts(at).filter(Boolean))].join(', ');
+  return String(entry.display_name || '').split(', ').slice(1).slice(-2).join(', ');
 };
 
 /** The map often holds a place several times over: its square, its garden, its stop. */
@@ -66,6 +80,7 @@ export const toSuggestion = (entry: any): PlaceSuggestion | null => {
     id: String(entry.place_id ?? `${latitude},${longitude}`),
     name,
     address: shortAddress(name, entry),
+    area: areaOf(entry),
     latitude,
     longitude,
   };

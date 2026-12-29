@@ -25,8 +25,10 @@ export const eraseAccount = async (db: Firestore, uid: string): Promise<void> =>
     if (event.status === 'active' && !hasEventEnded(event)) {
       await setCancelled(db, doc.id, uid, true, 'The host closed their account');
     }
-    const people = await doc.ref.collection('participants').get();
-    await Promise.all(people.docs.map((row) => row.ref.delete()));
+    const [people, place] = await Promise.all([
+      doc.ref.collection('participants').get(), doc.ref.collection('place').get(),
+    ]);
+    await Promise.all([...people.docs, ...place.docs].map((row) => row.ref.delete()));
     await doc.ref.delete();
   }
 

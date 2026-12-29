@@ -78,7 +78,8 @@ service cloud.firestore {
       }
 
       // Who this user has blocked. Private to them — a blocked person must not
-      // be able to discover that they were blocked.
+      // be able to discover that they were blocked. Blocking goes through the
+      // server (api/_blocking), which also frees places they hold.
       match /blocked/{blockedId} {
         allow read, write: if isUser(userId);
       }
@@ -123,6 +124,12 @@ service cloud.firestore {
       // Discovery is public — browsing does not require an account.
       allow read: if true;
 
+      // Only free activities for now. To let hosts charge, allow a price here
+      // (a number, zero or more) and set EXPO_PUBLIC_PAID_ACTIVITIES in Vercel.
+      function isFree() {
+        return request.resource.data.get('cost', 0) == 0;
+      }
+
       // A new activity starts empty and active, whatever the request says.
       allow create: if hasConfirmedEmail() && !isSuspended()
                     && request.resource.data.createdBy == request.auth.uid
@@ -133,13 +140,13 @@ service cloud.firestore {
                     && request.resource.data.title is string
                     && request.resource.data.title.size() > 0
                     && request.resource.data.title.size() <= 120
-                    && request.resource.data.get('cost', 0) is number
-                    && request.resource.data.get('cost', 0) >= 0;
+                    && isFree();
 
       // The host edits what it is. Who is in, how many, and whether it is on
       // at all are the server's to change (api/_participation).
       allow update: if isSignedIn() && !isSuspended()
                     && resource.data.createdBy == request.auth.uid
+                    && isFree()
                     && !changedKeys().hasAny(
                          ['id', 'createdBy', 'createdAt', 'attendees', 'pendingCount',
                           'waitlistCount', 'status', 'statusBefore', 'toldAbout',
@@ -149,6 +156,21 @@ service cloud.firestore {
       // Called off, never deleted from here: people may have paid, and that
       // record is how they get their money back.
       allow delete: if false;
+
+      // ------------------------------------------------------------- place
+      // The address. The activity itself, which anyone can read, says only
+      // which part of town. Written together with it, hence getAfter.
+      match /place/{document} {
+        allow read: if isSignedIn() && tookPart(eventId, request.auth.uid);
+        allow create, update: if isSignedIn() && !isSuspended()
+                              && document == 'exact'
+                              && getAfter(/databases/$(database)/documents/events/$(eventId)).data.createdBy == request.auth.uid
+                              && request.resource.data.keys().hasOnly(['location', 'address', 'area', 'latitude', 'longitude'])
+                              && request.resource.data.location is string
+                              && request.resource.data.location.size() > 0
+                              && request.resource.data.location.size() <= 300;
+        allow delete: if false;
+      }
 
       // ------------------------------------------------------ participants
       // Who is in, waiting, or has paid. Members can see the list; only the

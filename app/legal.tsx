@@ -5,9 +5,10 @@ import { useLocalSearchParams } from 'expo-router';
 import { Choice } from '../components/ui/Chip';
 import Screen, { Section } from '../components/ui/Screen';
 import { Color, Type } from '../constants/design';
+import { PAID_ACTIVITIES } from '../lib/config';
 
 /**
- * Privacy policy and terms.
+ * Privacy policy, terms and the legal notice French law asks for.
  *
  * Written to describe what the app actually does rather than as boilerplate,
  * because an inaccurate policy is worse than none. It has not been reviewed by
@@ -19,6 +20,9 @@ const CONTACT = 'dev.be.yassine@gmail.com';
 
 type Clause = { heading: string; body: string[] };
 
+/** Said only when there is something to pay for. */
+const ifPaid = (...lines: string[]) => (PAID_ACTIVITIES ? lines : []);
+
 const PRIVACY: Clause[] = [
   {
     heading: 'What we collect',
@@ -29,7 +33,9 @@ const PRIVACY: Clause[] = [
       'Events: the events you create, including their location, and the events you join, favourite or are waitlisted for.',
       'Messages: the content of messages you send to other users.',
       'Ratings: the qualities and star ratings you give and receive after an event.',
-      'Payments: if you pay for an event, Stripe processes the card details. We never see or store your card number. We keep a record that a payment happened, its amount, and which event it was for.',
+      ...ifPaid(
+        'Payments: if you pay for an event, Stripe processes the card details. We never see or store your card number. We keep a record that a payment happened, its amount, and which event it was for.'
+      ),
       'Page views: Vercel Web Analytics counts which pages are visited. It is cookieless and aggregate — the referring site, country, browser and device type, with no persistent identifier and nothing tied to your account.',
     ],
   },
@@ -46,16 +52,16 @@ const PRIVACY: Clause[] = [
     heading: 'Who can see what',
     body: [
       'Your name, photo, bio, interests, how you like to go out, the activities you have hosted and been to, and what people have said about you are visible to other signed-in members. Your email address is not.',
-      'Events are public — anyone can browse them, including people without an account.',
+      'Events are public: anyone can browse them, including people without an account. They say which part of town an event is in, not where. The address is visible to its host and to people with a confirmed place.',
       'Who has a place at an activity, and who has asked for one, is visible to other signed-in members.',
       'Messages are visible only to you and the person you are messaging.',
-      'Reports you file are not visible to the person you report.',
+      'Reports you file are not visible to the person you report. Someone you block is not told, and what you host no longer appears for them while they are signed in.',
     ],
   },
   {
     heading: 'Where your data is held',
     body: [
-      'The app runs on Google Firebase (authentication, database and file storage) and is hosted on Vercel, which also provides the page-view analytics. Payments are processed by Stripe. Map tiles and place search come from OpenStreetMap, which sees the address of a device that looks at the map. Library pictures come from Unsplash. Weather comes from Open-Meteo through our own server, so it learns nothing about you. Emails are sent by Resend.',
+      `The app runs on Google Firebase (authentication, database and file storage) and is hosted on Vercel, which also provides the page-view analytics.${PAID_ACTIVITIES ? ' Payments are processed by Stripe.' : ''} Map tiles and place search come from OpenStreetMap, which sees the address of a device that looks at the map. Library pictures come from Unsplash. Weather comes from Open-Meteo through our own server, so it learns nothing about you. Emails are sent by Resend.`,
       'Data may be stored on servers outside your country, including in the United States, under those providers’ own data protection commitments.',
     ],
   },
@@ -79,7 +85,9 @@ const PRIVACY: Clause[] = [
     heading: 'How long we keep it',
     body: [
       'Your data is kept while your account exists. Deleting your account removes it.',
-      'Payment records may be retained by Stripe for as long as their own legal and accounting obligations require.',
+      ...ifPaid(
+        'Payment records may be retained by Stripe for as long as their own legal and accounting obligations require.'
+      ),
     ],
   },
 ];
@@ -104,14 +112,16 @@ const TERMS: Clause[] = [
   {
     heading: 'Organizing an event',
     body: [
-      'If you create an event, you are responsible for it: for the accuracy of the details, for turning up, and for anything you charge.',
+      `If you create an event, you are responsible for it: for the accuracy of the details${PAID_ACTIVITIES ? ', for turning up, and for anything you charge' : ' and for turning up'}.`,
       'If you cancel, everyone who joined is notified automatically.',
       'You are responsible for holding the rights to any photo, video or music you upload.',
     ],
   },
   {
     heading: 'Payments',
-    body: [
+    body: !PAID_ACTIVITIES ? [
+      'Activities are free, and The Third Space takes no payments. Anything you choose to buy on the day, such as a drink or a museum ticket, is between you and whoever sells it.',
+    ] : [
       'Prices are in euros. Card payments are processed by Stripe; card details are entered on Stripe\u2019s page and never reach this app.',
       'When you pay to join an activity, The Third Space collects the payment and passes it on to the organizer. Your place is held as pending until payment completes.',
       'If an organizer cancels a paid activity, you are refunded in full. Refunds are made by hand rather than instantly, to the card you paid with; write to the contact address if one has not arrived within a week.',
@@ -133,10 +143,45 @@ const TERMS: Clause[] = [
   },
 ];
 
-type Tab = 'privacy' | 'terms';
+/**
+ * Someone who publishes outside their profession may name their host instead of
+ * themselves (law of 21 June 2004, article 1-1, II), provided the host knows who
+ * they are. That stops applying the day this becomes a business, or takes money:
+ * then it needs a name, an address and a phone number.
+ */
+const NOTICE: Clause[] = [
+  {
+    heading: 'Who publishes this site',
+    body: [
+      'The Third Space is published by a private individual, as a personal project. It is not a business.',
+      'Under article 1-1 of the French law of 21 June 2004 on confidence in the digital economy, the details given here are those of the company that hosts it.',
+    ],
+  },
+  {
+    heading: 'Who hosts it',
+    body: [
+      'Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, United States. vercel.com',
+      'Accounts, activities and messages are stored with Google Firebase.',
+    ],
+  },
+  {
+    heading: 'Something that should not be here',
+    body: [
+      `You can report an activity or a person from their page, or write to ${CONTACT}. Say what it is and where, and it will be looked at.`,
+    ],
+  },
+];
+
+const PAGES = {
+  privacy: { label: 'Privacy', clauses: PRIVACY },
+  terms: { label: 'Terms', clauses: TERMS },
+  notice: { label: 'Legal notice', clauses: NOTICE },
+};
+type Tab = keyof typeof PAGES;
 
 export default function LegalScreen() {
-  const [tab, setTab] = useState<Tab>(useLocalSearchParams().tab === 'terms' ? 'terms' : 'privacy');
+  const asked = String(useLocalSearchParams().tab);
+  const [tab, setTab] = useState<Tab>(asked in PAGES ? (asked as Tab) : 'privacy');
 
   return (
     <Screen
@@ -145,13 +190,14 @@ export default function LegalScreen() {
       title="Privacy and terms"
       belowHeader={
         <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 8 }}>
-          <Choice as="tab" label="Privacy" selected={tab === 'privacy'} onPress={() => setTab('privacy')} />
-          <Choice as="tab" label="Terms" selected={tab === 'terms'} onPress={() => setTab('terms')} />
+          {(Object.keys(PAGES) as Tab[]).map((key) => (
+            <Choice key={key} as="tab" label={PAGES[key].label} selected={tab === key} onPress={() => setTab(key)} />
+          ))}
         </View>
       }
     >
       <Text style={[Type.small, { color: Color.text3 }]}>Last updated {LAST_UPDATED}</Text>
-      {(tab === 'privacy' ? PRIVACY : TERMS).map((section) => (
+      {PAGES[tab].clauses.map((section) => (
         <Section key={section.heading} title={section.heading}>
           {section.body.map((paragraph) => (
             <Text key={paragraph} style={[Type.body, { color: Color.text2 }]}>

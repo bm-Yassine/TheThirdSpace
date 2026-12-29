@@ -1,4 +1,5 @@
 import { demoEvents } from './demoEvents';
+import { publicPlace, type ExactPlace } from './place';
 import type { Attendee, Event, Rating, ReputationSummary } from './types';
 import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } from '../Backend/firebase';
 
@@ -60,6 +61,7 @@ const hostedEvents: any[] = [
     startsAt: at(5, 19, 30),
     durationMinutes: 210,
     location: 'Quai de Valmy, Canal Saint-Martin',
+    area: 'Quartier de l’Hôpital-Saint-Louis, 75010 Paris',
     latitude: 48.8721,
     longitude: 2.3654,
     attendees: 0,
@@ -93,6 +95,7 @@ const hostedEvents: any[] = [
     startsAt: at(-12, 7, 0),
     durationMinutes: 120,
     location: 'Arkose Nation',
+    area: 'Quartier de Picpus, 75012 Paris',
     latitude: 48.8492,
     longitude: 2.3990,
     attendees: 0,
@@ -174,6 +177,8 @@ const seedEvents = (): any[] => [
 
 type DemoState = {
   events: Map<string, any>;
+  /** The addresses, apart from the activities, as in the real database. */
+  places: Map<string, ExactPlace>;
   participants: Map<string, Attendee[]>;
   favorites: Set<string>;
   commitments: Map<string, UserCommitment>;
@@ -186,7 +191,13 @@ type DemoState = {
 
 const buildState = (): DemoState => {
   const events = new Map<string, any>();
-  seedEvents().forEach((event) => events.set(String(event.id), event));
+  const places = new Map<string, ExactPlace>();
+  seedEvents().forEach(({ area, ...event }) => {
+    const { location, latitude, longitude } = event;
+    const place: ExactPlace = { location, area, latitude, longitude };
+    places.set(String(event.id), place);
+    events.set(String(event.id), { ...event, ...publicPlace(place) });
+  });
 
   const participants = new Map<string, Attendee[]>();
   Object.entries(hostedParticipants).forEach(([id, list]) => participants.set(id, [...list]));
@@ -292,6 +303,7 @@ const buildState = (): DemoState => {
 
   return {
     events,
+    places,
     participants,
     favorites: new Set(['2', '6']),
     commitments,

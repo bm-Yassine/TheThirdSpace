@@ -44,17 +44,8 @@ describe('distanceKm', () => {
 });
 
 describe('formatDistance', () => {
-  it('uses metres below a kilometre', () => {
-    assert.equal(formatDistance(0.45), '450 m');
-    assert.equal(formatDistance(0.999), '999 m');
-  });
-
-  it('uses one decimal in the near range', () => {
-    assert.equal(formatDistance(2.44), '2.4 km');
-  });
-
-  it('drops the decimal once precision stops mattering', () => {
-    assert.equal(formatDistance(31.4), '31 km');
+  it('claims no more than is known: activities say which part of town, not where', () => {
+    assert.deepEqual([0.02, 0.999, 1, 2.44, 31.4].map(formatDistance), ['< 1 km', '< 1 km', '1 km', '2 km', '31 km']);
   });
 });
 

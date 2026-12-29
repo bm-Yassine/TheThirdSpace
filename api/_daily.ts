@@ -6,7 +6,9 @@ import { safeImageUrl, whenAndWhere } from '../lib/eventPreview';
 import { rankEvents } from '../lib/recommend';
 import type { Event } from '../lib/types';
 import { SITE, unsubscribeUrl, type Email } from './_email';
+import { blockedBy } from './_blocking';
 import { notify } from './_notify';
+import { withAddress } from './_participation';
 
 /** What goes out each morning. See ./daily for when, and who may set it off. */
 
@@ -38,14 +40,16 @@ export const remind = async (db: Firestore, now: Date, outbox: Email[]): Promise
   for (const event of events) {
     const eventId = String(event.id);
     const start = getEventStart(event)!;
-    const people = new Set([...(await goingTo(db, eventId)), event.createdBy].filter(Boolean) as string[]);
+    // Everyone told here has a place, so they get the address.
+    const [going, exact] = await Promise.all([goingTo(db, eventId), withAddress(db, eventId, event)]);
+    const people = new Set([...going, event.createdBy].filter(Boolean) as string[]);
     await Promise.all(
       [...people].map((uid) =>
         notify(db, uid, {
           kind: 'event_reminder',
           context: {
             eventTitle: event.title,
-            reason: `${whenAndWhere(event as any)}.`,
+            reason: `${whenAndWhere(exact)}.`,
             tomorrow: parisDay(start) !== parisDay(now),
           },
           route: '/activity_detail',
@@ -103,12 +107,13 @@ export const weeklyPicks = async (db: Firestore, now: Date, addressOf: AddressOf
       const user = settings.ref.parent.parent!;
       if ((settings.data() as any).weeklySentOn === today) return null;
 
-      const [profile, places, blocked, to] = await Promise.all([
-        user.get(), user.collection('commitments').get(), user.collection('blocked').get(), addressOf(user.id),
+      const [profile, places, blocked, hidden, to] = await Promise.all([
+        user.get(), user.collection('commitments').get(), user.collection('blocked').get(), blockedBy(db, user.id),
+        addressOf(user.id),
       ]);
       if (!to) return null;
       const taken = new Set(places.docs.map((doc) => doc.id));
-      const unwanted = new Set([user.id, ...blocked.docs.map((doc) => doc.id)]);
+      const unwanted = new Set([user.id, ...blocked.docs.map((doc) => doc.id), ...hidden]);
       const person = (profile.data() as any) ?? {};
       const picks = rankEvents(
         events.filter((event) => !taken.has(String(event.id)) && !unwanted.has(String(event.createdBy))),

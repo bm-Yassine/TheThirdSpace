@@ -3,6 +3,7 @@ import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/fir
 import { getEventStart, hasEventEnded } from '../lib/eventTime';
 import { whenAndWhere } from '../lib/eventPreview';
 import { formatPrice } from '../lib/money';
+import { fullPlace, type ExactPlace } from '../lib/place';
 import {
   counterChanges,
   decideApprovalOutcome,
@@ -74,6 +75,12 @@ const forEvent = (kind: Notice['kind'], eventId: string, event: any, extra = {})
   params: { eventId },
 });
 
+/** The activity with its address in place of its area, for whoever may know it. */
+export const withAddress = async (db: Firestore, eventId: string, event: any): Promise<any> => {
+  const place = await db.collection('events').doc(eventId).collection('place').doc('exact').get();
+  return place.exists ? { ...event, location: fullPlace(place.data() as ExactPlace) } : event;
+};
+
 const loadOpenEvent = async (transaction: Transaction, ref: FirebaseFirestore.DocumentReference) => {
   const snapshot = await transaction.get(ref);
   if (!snapshot.exists) throw new Refusal('This activity no longer exists.', 404);
@@ -90,12 +97,15 @@ export const join = async (db: Firestore, eventId: string, uid: string): Promise
     const event = await loadOpenEvent(transaction, at.event);
     if (event.createdBy === uid) throw new Refusal('You’re hosting this one.', 409);
 
-    const [row, profile, suspension] = await Promise.all([
+    const [row, profile, suspension, blocked] = await Promise.all([
       transaction.get(at.participant),
       transaction.get(at.profile),
       transaction.get(db.collection('suspensions').doc(uid)),
+      transaction.get(db.collection('users').doc(event.createdBy).collection('blocked').doc(uid)),
     ]);
     if (suspension.exists) throw new Refusal('This account can’t join activities at the moment.', 403);
+    // Without saying why: someone who has been blocked is never told so.
+    if (blocked.exists) throw new Refusal('You can’t join this one.', 403);
     const existing = row.exists ? (row.data() as any) : null;
     const previous = existing ? normalizeStatus(existing.status) : null;
 
@@ -487,7 +497,7 @@ export const tellEveryone = async (
   event: any,
   kind: Notice['kind'],
   off: boolean,
-  reason = ''
+  reason: string | ((person: { status: AttendeeStatus }) => string) = ''
 ): Promise<number> => {
   const people = (await db.collection('events').doc(eventId).collection('participants').get()).docs
     .map((doc) => ({ uid: doc.id, ...(doc.data() as any) }))
@@ -504,7 +514,8 @@ export const tellEveryone = async (
           : { status: normalizeStatus(person.status), reason: person.reason || 'direct', updatedAt: new Date() },
         { merge: true }
       );
-      await notify(db, person.uid, forEvent(kind, eventId, event, { reason, refund: off && hasPaid(person) }), outbox);
+      const why = typeof reason === 'string' ? reason : reason({ status: normalizeStatus(person.status) });
+      await notify(db, person.uid, forEvent(kind, eventId, event, { reason: why, refund: off && hasPaid(person) }), outbox);
     })
   );
   await sendEmails(outbox);
@@ -521,10 +532,15 @@ export const announceChange = async (db: Firestore, eventId: string, hostUid: st
   const event = (await ref.get()).data() as any;
   if (!event) throw new Refusal('This activity no longer exists.', 404);
   if (event.createdBy !== hostUid) throw new Refusal('Only the host can do that.', 403);
-  const news = `${event.startsAt ?? ''} ${event.location ?? ''}`;
+  const exact = await withAddress(db, eventId, event);
+  const news = `${event.startsAt ?? ''} ${exact.location ?? ''}`;
   if (event.status !== 'active' || hasEventEnded(event) || event.toldAbout === news) return 0;
   await ref.update({ toldAbout: news });
-  return tellEveryone(db, eventId, event, 'event_updated', false, `It’s now ${whenAndWhere(event)}.`);
+  // The address goes to whoever has a place; people still waiting get the area.
+  return tellEveryone(
+    db, eventId, event, 'event_updated', false,
+    ({ status }) => `It’s now ${whenAndWhere(status === 'confirmed' ? exact : event)}.`
+  );
 };
 
 /** Calls an activity off, or back on, and tells everyone with a stake in it. */

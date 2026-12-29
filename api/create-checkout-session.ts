@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
+import { PAID_ACTIVITIES } from '../lib/config';
 import { CURRENCY, toMinorUnits } from '../lib/money';
 import { trustedOrigin } from '../lib/trustedOrigin';
 import { getAdminDb, getStripe, requireUser, sendError } from './_lib';
@@ -24,6 +25,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
     if (!eventId || typeof eventId !== 'string' || eventId.includes('/')) {
       throw new Refusal('Which activity?');
     }
+    if (!PAID_ACTIVITIES) throw new Refusal('Nothing can be paid for here yet.', 409);
 
     const db = getAdminDb();
     // Harmless if they have already asked; it is what holds their row for the
@@ -48,7 +50,7 @@ export default async function handler(request: VercelRequest, response: VercelRe
             unit_amount: toMinorUnits(Number(event.cost)),
             product_data: {
               name: event.title || 'A place at an activity',
-              description: event.location ? `at ${event.location}` : undefined,
+              description: event.location ? `in ${event.location}` : undefined,
             },
           },
         },

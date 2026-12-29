@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Color, Layout, Radius, Shadow, Space, Type } from '../../constants/design';
 import { DEFAULT_MAP_CENTER } from '../../lib/config';
 import { distanceToEvent, hasCoords, type Coords } from '../../lib/geo';
+import { pinFor } from '../../lib/place';
 import { categoryByLabel } from '../../lib/taxonomy';
 import { useEventFeed } from '../../lib/useEventFeed';
 import { useNearby } from '../../lib/useNearby';
@@ -21,7 +22,7 @@ const median = (values: number[]) => {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 
-/** What is on, by where it is. */
+/** What is on, by which part of town it is in. */
 export default function MapView({
   viewMode,
   setViewMode,
@@ -41,8 +42,7 @@ export default function MapView({
         const category = categoryByLabel(event.type);
         return {
           id: String(event.id),
-          latitude: event.latitude!,
-          longitude: event.longitude!,
+          ...pinFor(event)!,
           label: event.title,
           icon: category?.icon ?? 'pin',
           hue: category?.hue ?? 'indigo',
@@ -93,7 +93,7 @@ export default function MapView({
       )}
       {!placed.length && <Note text="Nothing to show on the map yet." />}
       {placed.length > 0 && unplaced > 0 && !selected && nearby.status !== 'denied' && (
-        <Note text={unplaced === 1 ? '1 more activity has no address on the map.' : `${unplaced} more have no address on the map.`} />
+        <Note text={unplaced === 1 ? '1 more activity isn’t on the map.' : `${unplaced} more aren’t on the map.`} />
       )}
 
       {!!selected && (

@@ -1,7 +1,8 @@
 import type { Event } from './types';
 
 /**
- * The activities demo mode shows. Real ones never mix with these.
+ * The activities demo mode shows. Real ones never mix with these. The address
+ * and its area are together here, and taken apart in demoData as real ones are.
  *
  * Times are relative to now, so there is always a spread of things coming up
  * and things that have finished to show in someone's history.
@@ -15,7 +16,7 @@ const at = (days: number, hour: number, minute = 0) => {
 const photo = (id: string) =>
   `https://images.unsplash.com/${id}?w=1000&h=1500&fit=crop&auto=format&q=80`;
 
-export const demoEvents: Event[] = [
+export const demoEvents: (Event & { area: string })[] = [
   {
     id: 1,
     title: 'Sunrise yoga at Buttes-Chaumont',
@@ -26,6 +27,7 @@ export const demoEvents: Event[] = [
     startsAt: at(1, 8),
     durationMinutes: 75,
     location: 'Parc des Buttes-Chaumont',
+    area: 'Quartier du Combat, 75019 Paris',
     latitude: 48.8809,
     longitude: 2.3828,
     attendees: 11,
@@ -44,6 +46,7 @@ export const demoEvents: Event[] = [
     startsAt: at(2, 16),
     durationMinutes: 120,
     location: 'Place des Vosges',
+    area: 'Quartier de l’Arsenal, 75004 Paris',
     latitude: 48.8555,
     longitude: 2.3656,
     attendees: 8,
@@ -62,6 +65,7 @@ export const demoEvents: Event[] = [
     startsAt: at(3, 19),
     durationMinutes: 120,
     location: 'Shakespeare and Company café',
+    area: 'Quartier de la Sorbonne, 75005 Paris',
     latitude: 48.8526,
     longitude: 2.3471,
     attendees: 5,
@@ -79,6 +83,7 @@ export const demoEvents: Event[] = [
     startsAt: at(4, 18, 30),
     durationMinutes: 150,
     location: 'Atelier Oberkampf',
+    area: 'Quartier Saint-Ambroise, 75011 Paris',
     latitude: 48.8648,
     longitude: 2.3786,
     attendees: 6,
@@ -96,6 +101,7 @@ export const demoEvents: Event[] = [
     startsAt: at(6, 10),
     durationMinutes: 180,
     location: 'Jardin Truillot',
+    area: 'Quartier Saint-Ambroise, 75011 Paris',
     latitude: 48.8597,
     longitude: 2.3727,
     attendees: 20,
@@ -114,6 +120,7 @@ export const demoEvents: Event[] = [
     startsAt: at(5, 20),
     durationMinutes: 180,
     location: 'Le Perchoir, Ménilmontant',
+    area: 'Quartier Saint-Ambroise, 75011 Paris',
     latitude: 48.8666,
     longitude: 2.3829,
     attendees: 28,
@@ -139,6 +146,7 @@ export const demoEvents: Event[] = [
     startsAt: at(-3, 18),
     durationMinutes: 120,
     location: 'Bassin de la Villette',
+    area: 'Quartier de la Villette, 75019 Paris',
     latitude: 48.8863,
     longitude: 2.3705,
     attendees: 14,
@@ -157,6 +165,7 @@ export const demoEvents: Event[] = [
     startsAt: at(-10, 19),
     durationMinutes: 150,
     location: 'Kiln & Co, Belleville',
+    area: 'Quartier de Belleville, 75020 Paris',
     latitude: 48.8706,
     longitude: 2.3857,
     attendees: 9,

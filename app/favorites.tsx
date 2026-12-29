@@ -8,6 +8,7 @@ import Button from '../components/ui/Button';
 import Enter from '../components/ui/Enter';
 import Screen, { Empty, Loading, Section } from '../components/ui/Screen';
 import { useAuth } from '../lib/auth';
+import { isHiddenHost } from '../lib/eventFeed';
 import { byStartAscending, byStartDescending, hasEventEnded } from '../lib/eventTime';
 import { usePlaces } from '../lib/places';
 import type { Event } from '../lib/types';
@@ -27,7 +28,9 @@ export default function SavedScreen() {
       dataService
         .getUserFavorites()
         .then((ids) => Promise.all(ids.map((id) => dataService.getEvent(String(id)))))
-        .then((found) => active && setEvents(found.filter((event: any) => event && event.status !== 'removed') as Event[]))
+        .then((found) => active && setEvents(
+          found.filter((event: any) => event && event.status !== 'removed' && !isHiddenHost(event.createdBy)) as Event[]
+        ))
         .catch(() => active && setEvents((current) => current ?? []));
       return () => {
         active = false;

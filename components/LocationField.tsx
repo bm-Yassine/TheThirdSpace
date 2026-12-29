@@ -8,14 +8,14 @@ import Field from './ui/Field';
 import { Loader } from './ui/Ring';
 import type { PressState } from './ui/web';
 
-export type LocationValue = { label: string; latitude?: number; longitude?: number };
+export type LocationValue = { label: string; address?: string; area?: string; latitude?: number; longitude?: number };
 
 /** The place search asks for no more than one request a second. */
 const PAUSE = 450;
 
 /**
- * Where it is. Choosing a suggestion puts it on the map; a place nobody has
- * listed can still be typed, and the field says what that costs.
+ * Where it is. Choosing a suggestion puts its area on the map; a place nobody
+ * has listed can still be typed, and the field says what that costs.
  */
 export default function LocationField({
   value,
@@ -68,11 +68,11 @@ export default function LocationField({
 
   const pinned = value.latitude !== undefined;
   const hint = pinned
-    ? 'On the map'
+    ? `People see ${value.area || 'only the area'}. The address is for whoever has a place.`
     : trouble
       ? 'The place search isn’t answering. You can still type an address.'
       : value.label.trim().length >= 3 && !searching && !found.length
-        ? 'Pick a suggestion to put it on the map. Without one, only the name is shown.'
+        ? 'Pick a suggestion to put its area on the map. Without one, people can’t tell where it is until they have a place.'
         : undefined;
 
   return (
@@ -104,7 +104,10 @@ export default function LocationField({
             <Pressable
               key={place.id}
               onPress={() => {
-                onChange({ label: place.name, latitude: place.latitude, longitude: place.longitude });
+                onChange({
+                  label: place.name, address: place.address, area: place.area,
+                  latitude: place.latitude, longitude: place.longitude,
+                });
                 setFound([]);
               }}
               accessibilityRole="button"

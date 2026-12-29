@@ -13,6 +13,13 @@ export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 export const LOCAL_PROJECT =
   process.env.EXPO_PUBLIC_LOCAL_DATABASE === 'true' ? 'demo-thirdspace' : null;
 
+/**
+ * Whether hosts can charge. Off for launch: holding other people's ticket money
+ * can need a licence. Everything behind it is built and tested; to open it, set
+ * this in Vercel and allow a price in firestore.rules. The demo shows it.
+ */
+export const PAID_ACTIVITIES = DEMO_MODE || process.env.EXPO_PUBLIC_PAID_ACTIVITIES === 'true';
+
 /** Stripe publishable key; when absent the payment screen runs in demo mode. */
 export const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
 

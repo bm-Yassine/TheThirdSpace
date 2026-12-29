@@ -14,6 +14,7 @@ import {
   refill,
   setCancelled,
 } from '../../api/_participation';
+import { block, blockedBy } from '../../api/_blocking';
 import { fakeFirestore } from './helpers/fakeFirestore';
 
 const soon = () => new Date(Date.now() + 48 * 3_600_000).toISOString();
@@ -329,6 +330,53 @@ describe('moving it', () => {
     assert.equal(await announceChange(w.db, 'e', 'host'), 1);
     assert.equal(await announceChange(w.db, 'e', 'host'), 0);
     assert.deepEqual(w.told('ana'), ['event_updated']);
+  });
+
+  it('gives the address to whoever has a place, and the area to people still waiting', async () => {
+    const w = world(
+      { location: '75011 Paris', maxAttendees: 1 },
+      { 'events/e/place/exact': { location: 'Le Perchoir', address: '14 Rue Crespin du Gast, 75011 Paris' } }
+    );
+    await join(w.db, 'e', 'ana');
+    await join(w.db, 'e', 'ben');
+    await announceChange(w.db, 'e', 'host');
+    const [ana, ben] = ['ana', 'ben'].map((uid) => (w.db as any).list(`users/${uid}/notifications/`)[0].body);
+    assert.match(ana, /Le Perchoir, 14 Rue Crespin du Gast, 75011 Paris/);
+    assert.match(ben, /, 75011 Paris/);
+    assert.doesNotMatch(ben, /Perchoir|Crespin/);
+  });
+});
+
+describe('blocking someone', () => {
+  it('frees their place for the next person, and keeps them out without saying why', async () => {
+    const w = world({ maxAttendees: 1 });
+    await join(w.db, 'e', 'ana');
+    await join(w.db, 'e', 'ben');
+    await block(w.db, 'host', 'ana');
+    assert.deepEqual([w.row('ana')!.status, w.row('ben')!.status], ['declined', 'confirmed']);
+    assert.deepEqual(w.told('ana'), ['request_declined']);
+    await refuses(join(w.db, 'e', 'ana'), 403, /^You can’t join this one\.$/);
+    assert.deepEqual(await blockedBy(w.db, 'ana'), ['host']);
+    assert.deepEqual(await blockedBy(w.db, 'ben'), []);
+    w.checkCounters();
+  });
+
+  it('owes back what they paid, and leaves what is already over alone', async () => {
+    const paid = world({ cost: 20 });
+    await join(paid.db, 'e', 'ana');
+    await pay(paid.db, 'ana');
+    await block(paid.db, 'host', 'ana');
+    assert.equal((paid.db as any).read('payments/cs_ana').status, 'refund_due');
+
+    const over = world({ startsAt: new Date(Date.now() - 48 * 3_600_000).toISOString() }, {
+      'events/e/participants/ana': { uid: 'ana', status: 'confirmed' },
+    });
+    await block(over.db, 'host', 'ana');
+    assert.equal(over.row('ana')!.status, 'confirmed');
+  });
+
+  it('is not something to do to yourself', async () => {
+    await refuses(block(world().db, 'ana', 'ana'), 400, /yourself/);
   });
 });
 

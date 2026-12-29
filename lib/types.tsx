@@ -75,6 +75,7 @@ export type Event = {
   /** @deprecated see `startsAt` */
   date?: string;
   timeFlexible?: boolean;
+  /** Which part of town, and roughly where on the map. The address is in lib/place. */
   location?: string;
   latitude?: number;
   longitude?: number;

@@ -21,14 +21,16 @@ import { useAuth } from '../lib/auth';
 import { createClipPlayer, type ClipPlayer } from '../lib/clipPlayer';
 import { ensureConfirmedEmail } from '../lib/confirmEmail';
 import { invalidateEventFeedCache, setBlockedUserIds } from '../lib/eventFeed';
-import { formatEventDate, formatEventTimeRange, formatRelativeToNow } from '../lib/eventTime';
+import { formatEventDate, formatEventTimeRange, formatRelativeToNow, hasEventEnded } from '../lib/eventTime';
 import { distanceToEvent, formatDistance, hasCoords } from '../lib/geo';
+import type { ExactPlace } from '../lib/place';
 import { formatPrice } from '../lib/money';
 import { confirmCheckout } from '../lib/payments';
 import { joinLabel, usePlaces, type Standing } from '../lib/places';
 import { shareEvent } from '../lib/share';
 import { categoryByLabel } from '../lib/taxonomy';
 import type { Event } from '../lib/types';
+import { useIsHidden } from '../lib/useEventFeed';
 import { useForecasts } from '../lib/useForecasts';
 import { useNearby } from '../lib/useNearby';
 import { isOutdoors } from '../lib/weather';
@@ -38,11 +40,12 @@ export default function ActivityScreen() {
   const params = useLocalSearchParams<{ eventId?: string; payment?: string; session_id?: string }>();
   const eventId = String(params.eventId || '');
   const { user, initializing } = useAuth();
-  const { standing, join, leave, isSaved, toggleSaved, busyId, refresh } = usePlaces();
+  const { standing, placeAt, join, leave, isSaved, toggleSaved, busyId, refresh } = usePlaces();
   const insets = useSafeAreaInsets();
   const nearby = useNearby();
 
   const [event, setEvent] = useState<Event | null>(null);
+  const [place, setPlace] = useState<ExactPlace | null>(null);
   const [loading, setLoading] = useState(true);
   const [settling, setSettling] = useState(false);
   const [rated, setRated] = useState(true);
@@ -84,6 +87,18 @@ export default function ActivityScreen() {
       });
   }, [user, payment, sessionId, load, refresh]);
 
+  // The address, once there is a place to go with it.
+  const mayKnow = !!user && (event?.createdBy === user.uid || placeAt(eventId)?.status === 'confirmed');
+  useEffect(() => {
+    if (!mayKnow) return setPlace(null);
+    let active = true;
+    dataService.getPlace(eventId).then((found) => active && setPlace(found));
+    return () => {
+      active = false;
+    };
+  }, [mayKnow, eventId, event]);
+
+  const hidden = useIsHidden(event?.createdBy ?? '');
   const events = useMemo(() => (event ? [event] : []), [event]);
   const weather = useForecasts(events);
 
@@ -94,7 +109,7 @@ export default function ActivityScreen() {
       </View>
     );
   }
-  if (!event || event.status === 'removed') {
+  if (!event || event.status === 'removed' || (hidden && !hasEventEnded(event))) {
     return (
       <View role="main" style={styles.wait}>
         <Empty
@@ -114,7 +129,7 @@ export default function ActivityScreen() {
   const capacity = Number(event.maxAttendees || 0);
   const going = Number(event.attendees || 0);
   const left = capacity ? Math.max(0, capacity - going) : null;
-  const distance = distanceToEvent(nearby.coords, event);
+  const distance = distanceToEvent(nearby.coords, place ?? event);
   const sky = weather(event);
   const here = ['in', 'asked', 'pay', 'waiting'].includes(state);
 
@@ -126,7 +141,7 @@ export default function ActivityScreen() {
   };
 
   const block = () =>
-    showAlert(`Block ${event.organizer.name}?`, 'You won’t see their activities or hear from them. They aren’t told.', [
+    showAlert(`Block ${event.organizer.name}?`, 'You won’t see or hear from each other, and they lose any place they have at something you host. They aren’t told why.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Block',
@@ -202,17 +217,19 @@ export default function ActivityScreen() {
             />
             <Fact
               icon="pin"
-              title={event.location || 'Place to be agreed'}
-              body={
-                distance === null
-                  ? isOutdoors(event) ? 'Outdoors' : undefined
-                  : `${formatDistance(distance)} from you${isOutdoors(event) ? ', outdoors' : ''}`
-              }
-              onPress={
-                hasCoords(event)
-                  ? () => openMap(event.latitude!, event.longitude!)
-                  : undefined
-              }
+              title={place?.location || event.location || 'You’ll see where once you have a place'}
+              body={[
+                place?.address,
+                [distance !== null && `${formatDistance(distance)} from you`, isOutdoors(event) && 'outdoors']
+                  .filter(Boolean)
+                  .join(', '),
+                !place && !!event.location && !mayKnow && 'You get the address with your place',
+                !place && mayKnow && 'The address didn’t load. Open this page again to see it.',
+              ]
+                .filter(Boolean)
+                .map((line) => String(line).charAt(0).toUpperCase() + String(line).slice(1))
+                .join('\n')}
+              onPress={place && hasCoords(place) ? () => openMap(place.latitude!, place.longitude!) : undefined}
             />
             {!!sky && (
               <Fact

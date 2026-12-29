@@ -1,10 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 import { getAdminDb, requireUid, sendError } from './_lib';
+import { block, blockedBy } from './_blocking';
 import { Refusal, announceChange, decide, join, leave, refill, setCancelled } from './_participation';
 
 /**
- * The one door for joining, leaving, and everything a host decides.
+ * The one door for joining, leaving, and everything a host decides, which
+ * includes who they never want to see there.
  * See ./_participation for why none of it is done in the browser.
  */
 export default async function handler(request: VercelRequest, response: VercelResponse) {
@@ -15,8 +17,17 @@ export default async function handler(request: VercelRequest, response: VercelRe
   try {
     const uid = await requireUid(request.headers.authorization);
     const { action, eventId, participantUid, reason } = request.body || {};
-    if (!isId(eventId)) throw new Refusal('Which activity?');
     const db = getAdminDb();
+
+    // Between two people rather than about an activity.
+    if (action === 'block') {
+      if (!isId(participantUid)) throw new Refusal('Which person?');
+      await block(db, uid, participantUid);
+      return response.status(200).json({ blocked: true });
+    }
+    if (action === 'hidden') return response.status(200).json({ hosts: await blockedBy(db, uid) });
+
+    if (!isId(eventId)) throw new Refusal('Which activity?');
 
     switch (action) {
       case 'join':

@@ -45,6 +45,7 @@ import {
   orderBy,
   limit,
   onSnapshot,
+  writeBatch,
   type DocumentData,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -60,6 +61,7 @@ import { DEFAULT_EVENT_DURATION_MINUTES, getEventStart, hasEventEnded, toMillis 
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from '../lib/types';
 import type { AppNotification } from '../lib/notificationCopy';
 import { normalizeStatus } from '../lib/participation';
+import { fullPlace, publicPlace, type ExactPlace } from '../lib/place';
 
 /**
  * Firebase client configuration.
@@ -328,6 +330,9 @@ const SERVER_OWNED = new Set([
   'cancelledAt', 'cancellationReason', 'statusBefore', 'toldAbout',
 ]);
 
+/** Where an activity's address is kept, apart from the activity. */
+const exactPlaceOf = (eventId: string) => doc(db, 'events', eventId, 'place', 'exact');
+
 /** Calls one of our own server functions as the signed-in person. */
 export const callApi = async (path: string, body: unknown): Promise<any> => {
   const token = await auth.currentUser?.getIdToken();
@@ -484,7 +489,11 @@ const firestoreDataService = {
   },
 
   // Events collection
-  async createEvent(eventData: DocumentData) {
+  //
+  // `place` is taken apart on the way in: the area goes on the activity, which
+  // anyone can read, and the address into a document only the host and people
+  // with a place can. See lib/place.
+  async createEvent({ place, ...eventData }: DocumentData & { place: ExactPlace }) {
     const user = auth.currentUser;
     if (!user) throw new Error('User not authenticated');
 
@@ -499,6 +508,7 @@ const firestoreDataService = {
 
     const eventWithMeta = {
       ...eventData,
+      ...publicPlace(place),
       id: eventRef.id,
       createdBy: user.uid,
       // Stored as ISO strings so they survive the JSON round-trip through the
@@ -515,7 +525,11 @@ const firestoreDataService = {
       updatedAt: new Date(),
     };
 
-    await setDoc(eventRef, eventWithMeta);
+    // Both or neither: an activity nobody can find the way to is no use.
+    const batch = writeBatch(db);
+    batch.set(eventRef, eventWithMeta);
+    batch.set(exactPlaceOf(eventRef.id), place);
+    await batch.commit();
 
     // Keep a direct reference for profile "created events" lookups
     await setDoc(doc(db, 'users', user.uid, 'createdEvents', eventRef.id), {
@@ -602,6 +616,17 @@ const firestoreDataService = {
     return null;
   },
 
+  /** The address, for the host and whoever has a place. Null for anyone else. */
+  async getPlace(eventId: string): Promise<ExactPlace | null> {
+    if (!auth.currentUser) return null;
+    try {
+      const found = await withTimeout(getDoc(exactPlaceOf(eventId)));
+      return found.exists() ? (found.data() as ExactPlace) : null;
+    } catch {
+      return null;
+    }
+  },
+
   /**
    * Edits an event. Organizer only.
    *
@@ -609,7 +634,7 @@ const firestoreDataService = {
    * never drift from `startsAt` + `durationMinutes` — which is what decides
    * whether an event counts as finished.
    */
-  async updateEvent(eventId: string, updates: Partial<DocumentData>) {
+  async updateEvent(eventId: string, { place, ...changes }: Partial<DocumentData> & { place?: ExactPlace }) {
     const user = auth.currentUser;
     if (!user) throw new Error('User not authenticated');
 
@@ -619,6 +644,8 @@ const firestoreDataService = {
     if ((snapshot.data() as any).createdBy !== user.uid) {
       throw new Error('Only the organizer can edit this event');
     }
+    const updates: Partial<DocumentData> = { ...changes, ...(place && publicPlace(place)) };
+    const placeWas = place && (await this.getPlace(eventId));
 
     // A field the host has emptied has to be removed: left as undefined it
     // would be skipped, and the old song or limit would stay.
@@ -637,14 +664,17 @@ const firestoreDataService = {
         : null;
     }
 
-    await updateDoc(eventRef, next);
+    const batch = writeBatch(db);
+    batch.update(eventRef, next);
+    if (place) batch.set(exactPlaceOf(eventId), place);
+    await batch.commit();
 
     // The form sends every field, so look at what is really different: nobody
     // wants a message about a corrected spelling.
     const was = snapshot.data() as any;
     const moved =
       ('startsAt' in updates && toMillis(updates.startsAt) !== toMillis(was.startsAt)) ||
-      ('location' in updates && (updates.location || '') !== (was.location || ''));
+      (!!place && fullPlace(place) !== (placeWas ? fullPlace(placeWas) : was.location || ''));
     if (moved) {
       await callApi('/participation', { action: 'announce', eventId }).catch((error) =>
         console.warn('Could not tell people about the change:', error)
@@ -1166,16 +1196,13 @@ const firestoreDataService = {
     return callApi('/moderation', { action, id });
   },
 
-  /** Blocks a user: they disappear from your feed and cannot message you. */
+  /**
+   * Blocks someone: neither of you sees what the other hosts, and you no longer
+   * hear from them. On the server, since it also frees any place they have at
+   * something of yours. See api/_blocking.
+   */
   async blockUser(targetUid: string) {
-    const user = auth.currentUser;
-    if (!user) throw new Error('User not authenticated');
-    if (targetUid === user.uid) throw new Error('You cannot block yourself');
-
-    await setDoc(doc(db, 'users', user.uid, 'blocked', targetUid), {
-      uid: targetUid,
-      blockedAt: new Date(),
-    });
+    await callApi('/participation', { action: 'block', participantUid: targetUid });
   },
 
   async unblockUser(targetUid: string) {
@@ -1189,6 +1216,11 @@ const firestoreDataService = {
     if (!user) return [];
     const snapshot = await getDocs(collection(db, 'users', user.uid, 'blocked'));
     return snapshot.docs.map((snap) => snap.id);
+  },
+
+  /** Who has blocked you, so that what they host can be left out. */
+  async getHiddenHosts(): Promise<string[]> {
+    return (await callApi('/participation', { action: 'hidden' })).hosts;
   },
 
   // ---------------------------------------------------------------------------

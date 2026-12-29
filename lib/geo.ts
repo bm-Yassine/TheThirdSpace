@@ -29,12 +29,8 @@ export const distanceKm = (a: Coords, b: Coords): number => {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 };
 
-/** "450 m" / "2.4 km" / "31 km" — precision that matches the magnitude. */
-export const formatDistance = (km: number): string => {
-  if (km < 1) return `${Math.round(km * 1000)} m`;
-  if (km < 10) return `${km.toFixed(1)} km`;
-  return `${Math.round(km)} km`;
-};
+/** "< 1 km" / "3 km". No finer: activities say which part of town, not where. */
+export const formatDistance = (km: number): string => (km < 1 ? '< 1 km' : `${Math.round(km)} km`);
 
 /** True when the event carries usable coordinates. */
 export const hasCoords = (event: any): boolean =>

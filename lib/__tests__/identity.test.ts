@@ -39,8 +39,8 @@ describe('visual identity', () => {
   });
 
   it('takes every colour on a screen from the palette', () => {
-    // Google's logo has to be in Google's colours.
-    const own = linesMatching(screens, /#[0-9a-f]{3,8}\b/i).filter((line) => !/#(EA4335|4285F4|FBBC05|34A853)/.test(line));
+    // Google's logo has to be in Google's colours, and Vercel's address has a number in it.
+    const own = linesMatching(screens, /#[0-9a-f]{3,8}\b/i).filter((line) => !/#(EA4335|4285F4|FBBC05|34A853|4133)/.test(line));
     assert.deepEqual(own, []);
   });
 

@@ -9,7 +9,7 @@ import React, {
 import type { User } from 'firebase/auth';
 import { authService, dataService, type UserProfile } from '../Backend/firebase';
 import { DEMO_MODE } from './config';
-import { setBlockedUserIds } from './eventFeed';
+import { setBlockedUserIds, setHiddenHosts } from './eventFeed';
 import { registerForPush } from './notifications';
 import { DEMO_UID, demoState } from './demoData';
 
@@ -56,6 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!nextUser) {
         setProfile(null);
         setBlockedUserIds([]);
+        setHiddenHosts([]);
         return;
       }
 
@@ -68,8 +69,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         // Load the block list before the feed renders, so a blocked
         // organizer's events never flash up.
-        const blocked = await dataService.getBlockedUserIds().catch(() => []);
+        const [blocked, hidden] = await Promise.all([
+          dataService.getBlockedUserIds().catch(() => []),
+          dataService.getHiddenHosts().catch(() => []),
+        ]);
         setBlockedUserIds(blocked);
+        setHiddenHosts(hidden);
 
         // Push token, if this platform and this user allow it. Returns null
         // on web, on a simulator, or when permission is refused — all normal

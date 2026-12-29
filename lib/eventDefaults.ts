@@ -10,7 +10,7 @@ import type { LocationValue } from '../components/LocationField';
  * person, and a stale value should never outlive the device it came from.
  */
 
-const KEY = 'thirdspace.lastEventDefaults.v1';
+const KEY = 'thirdspace.lastEventDefaults.v2';
 
 export type EventDefaults = {
   type?: string;

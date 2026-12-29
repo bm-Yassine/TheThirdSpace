@@ -16,6 +16,7 @@ import { showAlert } from '../lib/alert';
 import { useAuth } from '../lib/auth';
 import { ensureConfirmedEmail } from '../lib/confirmEmail';
 import { setBlockedUserIds } from '../lib/eventFeed';
+import { useIsHidden } from '../lib/useEventFeed';
 import { useTaste } from '../lib/taste';
 import { categoryByLabel } from '../lib/taxonomy';
 import { usePerson } from '../lib/usePerson';
@@ -35,6 +36,7 @@ export default function PersonScreen() {
   const { met } = useTaste();
   const person = usePerson(user ? uid : '');
   const [reporting, setReporting] = useState(false);
+  const hidden = useIsHidden(uid);
 
   if (!initializing && !user) {
     return (
@@ -59,7 +61,7 @@ export default function PersonScreen() {
   const name = person.profile?.displayName || String(params.name || params.organizerName || 'Someone');
   const first = name.split(' ')[0];
   const you = uid === user?.uid;
-  if (!person.profile && !person.hosted.length && !person.hosting.length && !person.attended.length) {
+  if (hidden || (!person.profile && !person.hosted.length && !person.hosting.length && !person.attended.length)) {
     return (
       <Screen back>
         <Empty icon="person" title="Nobody here" body="This person may have closed their account." />
@@ -69,7 +71,7 @@ export default function PersonScreen() {
 
   const earned = person.stamps.filter((stamp) => stamp.earned);
   const block = () =>
-    showAlert(`Block ${first}?`, 'You won’t see their activities or hear from them. They aren’t told.', [
+    showAlert(`Block ${first}?`, 'You won’t see or hear from each other, and they lose any place they have at something you host. They aren’t told why.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Block',

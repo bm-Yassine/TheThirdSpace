@@ -30,7 +30,7 @@ export const eventUrl = (eventId: string): string => {
 /** The message that accompanies the link. */
 export const eventShareMessage = (event: any): string => {
   const when = `${formatEventDateLabel(event)} · ${formatEventTimeRange(event)}`;
-  const where = event?.location ? ` at ${event.location}` : '';
+  const where = event?.location ? ` in ${event.location}` : '';
   return `${event?.title ?? 'This event'} — ${when}${where}`;
 };
 

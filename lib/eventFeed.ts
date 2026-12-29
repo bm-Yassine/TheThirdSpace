@@ -28,7 +28,7 @@ const prepareFeed = (events: Event[], maxItems: number) =>
     .filter((event) => (event.status ?? 'active') === 'active')
     .filter((event) => {
       const organizerUid = (event as any).createdBy || event.organizer?.uid;
-      return !organizerUid || !blockedUserIds.has(organizerUid);
+      return !organizerUid || !(blockedUserIds.has(organizerUid) || hiddenHosts.has(organizerUid));
     })
     .filter((event) => isUpcoming(event))
     .sort(byStartAscending)
@@ -54,16 +54,40 @@ export const upsertCachedEvent = (event: Event, options?: { maxItems?: number })
 };
 
 /**
- * Users the viewer has blocked. Held here so the feed can filter them out
- * without every screen re-fetching the block list.
+ * Whose activities to leave out: people the viewer has blocked, and people who
+ * have blocked them. Held here so no screen has to fetch either list again.
  */
 let blockedUserIds = new Set<string>();
+let hiddenHosts = new Set<string>();
+const listeners = new Set<() => void>();
+
+/** Runs whenever either list changes. Returns how to stop. */
+export const onHostsHidden = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** The cached feed was built before the change, so it has to be rebuilt. */
+const rebuildIfChanged = (before: Set<string>, after: Set<string>) => {
+  if (before.size === after.size && [...before].every((id) => after.has(id))) return;
+  invalidateEventFeedCache();
+  listeners.forEach((listener) => listener());
+};
 
 export const setBlockedUserIds = (ids: string[]) => {
+  const before = blockedUserIds;
   blockedUserIds = new Set(ids);
-  // The cached feed was built before the block, so it has to be rebuilt.
-  invalidateEventFeedCache();
+  rebuildIfChanged(before, blockedUserIds);
 };
+
+export const setHiddenHosts = (ids: string[]) => {
+  const before = hiddenHosts;
+  hiddenHosts = new Set(ids);
+  rebuildIfChanged(before, hiddenHosts);
+};
+
+/** Whether this person has blocked the viewer. */
+export const isHiddenHost = (uid: string) => hiddenHosts.has(uid);
 
 /** Set when the last fetch failed, so screens can show a retry instead of an empty feed. */
 let lastError: Error | null = null;

@@ -27,7 +27,7 @@ import { Color, Night, Radius, Type } from '../constants/design';
 import { showAlert } from '../lib/alert';
 import { useAuth } from '../lib/auth';
 import { ensureConfirmedEmail } from '../lib/confirmEmail';
-import { DEFAULT_MAP_CENTER, DEMO_MODE } from '../lib/config';
+import { DEFAULT_MAP_CENTER, DEMO_MODE, PAID_ACTIVITIES } from '../lib/config';
 import { COVERS, coverUrl, findCover, suggestCover, type CoverCategory } from '../lib/coverLibrary';
 import { loadEventDefaults, saveEventDefaults } from '../lib/eventDefaults';
 import { invalidateEventFeedCache } from '../lib/eventFeed';
@@ -119,9 +119,8 @@ export default function CreateScreen() {
 
   useEffect(() => {
     if (!editing || !user) return;
-    dataService
-      .getEvent(eventId)
-      .then((found) => {
+    Promise.all([dataService.getEvent(eventId), dataService.getPlace(eventId)])
+      .then(([found, place]) => {
         const event = found as Event | null;
         if (!event || event.createdBy !== user.uid) return setState('missing');
         const start = getEventStart(event);
@@ -139,7 +138,9 @@ export default function CreateScreen() {
           coverId: COVERS.find((cover) => event.imageUrl?.includes(cover.id))?.id ?? '',
           music: event.music ?? null,
         });
-        setWhere({ label: event.location ?? '', latitude: event.latitude, longitude: event.longitude });
+        // Empty if it could not be read: saving the area as the address would
+        // send everyone to the wrong place.
+        setWhere(place ? { ...place, label: place.location } : { label: '' });
         if (start) {
           setSchedule({ date: toDateKey(start), time: toTimeKey(start), durationMinutes: event.durationMinutes || 120 });
         }
@@ -289,9 +290,13 @@ export default function CreateScreen() {
         title: draft.title.trim(),
         type: draft.type,
         description: draft.description.trim(),
-        location: where.label.trim(),
-        latitude: where.latitude,
-        longitude: where.longitude,
+        place: {
+          location: where.label.trim(),
+          address: where.address,
+          area: where.area,
+          latitude: where.latitude,
+          longitude: where.longitude,
+        },
         outdoors,
         startsAt: startsAt!.toISOString(),
         durationMinutes: schedule.durationMinutes,
@@ -489,17 +494,19 @@ export default function CreateScreen() {
               error={problems.places}
             />
           </View>
-          <View style={{ flex: 1 }}>
-            <Field
-              label="Price each, in euros"
-              value={draft.price}
-              onChangeText={(price) => set({ price })}
-              placeholder="Free"
-              keyboardType="decimal-pad"
-              maxLength={8}
-              error={problems.price}
-            />
-          </View>
+          {PAID_ACTIVITIES && (
+            <View style={{ flex: 1 }}>
+              <Field
+                label="Price each, in euros"
+                value={draft.price}
+                onChangeText={(price) => set({ price })}
+                placeholder="Free"
+                keyboardType="decimal-pad"
+                maxLength={8}
+                error={problems.price}
+              />
+            </View>
+          )}
         </View>
         {!!draft.price.trim() && !problems.price && (
           <Text style={[Type.small, { color: Color.text2 }]}>

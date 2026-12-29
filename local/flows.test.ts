@@ -112,6 +112,19 @@ describe('an activity', () => {
     assert.ok(((await dataService.getCurrentUserCreatedEvents()) as any[]).some((event) => event.id === supper));
   });
 
+  it('says which part of town to everyone, and the address only to whoever has a place', async () => {
+    const shown = JSON.stringify(await dataService.getEvent(supper));
+    assert.match(shown, /"location":"Quartier Saint-Ambroise, 75011 Paris"/);
+    assert.match(shown, /"latitude":48.87,"longitude":2.38/);
+    assert.doesNotMatch(shown, /Perchoir|Crespin|48\.866/);
+    assert.equal((await dataService.getPlace(supper))?.location, 'Le Perchoir');
+    await as('Dov');
+    assert.equal(await dataService.getPlace(supper), null);
+    await as(null);
+    assert.equal(await dataService.getPlace(supper), null);
+    assert.doesNotMatch(await (await realFetch(`${SITE}/e/${supper}`)).text(), /Perchoir|Crespin/);
+  });
+
   it('can be saved and unsaved', async () => {
     await as('Ali');
     await dataService.addToFavorites(supper);
@@ -128,6 +141,11 @@ describe('an activity', () => {
     }
     assert.deepEqual(outcomes, ['confirmed', 'confirmed', 'waitlisted', 'waitlisted']);
     assert.deepEqual(await counts(supper), { in: 2, asked: 0, waiting: 2 });
+    // In, so may know where; waiting, so may not.
+    await as('Bea');
+    assert.match((await dataService.getPlace(supper))!.address!, /^14 Rue Crespin/);
+    await as('Dov');
+    assert.equal(await dataService.getPlace(supper), null);
   });
 
   it('changes nothing when someone presses join twice', async () => {
@@ -156,9 +174,11 @@ describe('an activity', () => {
     const before = (await notices('Bea')).length;
     await dataService.updateEvent(supper, { description: 'Better words.' });
     assert.equal((await notices('Bea')).length, before);
-    await dataService.updateEvent(supper, { location: 'Another café', startsAt: inHours(50) });
-    await dataService.updateEvent(supper, { location: 'Another café' });
+    const moved = { place: { location: 'Another café', area: 'Quartier Saint-Ambroise, 75011 Paris' } };
+    await dataService.updateEvent(supper, { ...moved, startsAt: inHours(50) });
+    await dataService.updateEvent(supper, moved);
     assert.equal((await notices('Bea')).filter((kind) => kind === 'event_updated').length, 1);
+    assert.match(mailTo('Bea').at(-1)!.html, /Another café/);
   });
 
   it('empties a field the host cleared', async () => {
@@ -369,6 +389,54 @@ describe('moderation', () => {
   });
 });
 
+describe('blocking', () => {
+  let brunch = '';
+  before(async () => {
+    await signUp('Pest');
+    await signUp('Iris');
+    brunch = await dataService.createEvent(plan('Brunch', { maxAttendees: 1 }));
+    await as('Pest');
+    await dataService.joinEvent(brunch);
+    await as('Cleo');
+    await dataService.joinEvent(brunch);
+  });
+
+  it('takes back the place they had, and gives it to the next person', async () => {
+    await as('Iris');
+    await dataService.blockUser(uids.Pest);
+    assert.deepEqual(await dataService.getBlockedUserIds(), [uids.Pest]);
+    await as('Cleo');
+    assert.equal((await dataService.getUserCommitment(brunch))?.status, 'confirmed');
+    await as('Pest');
+    assert.equal((await dataService.getUserCommitment(brunch))?.status, 'declined');
+    assert.equal(await dataService.getPlace(brunch), null);
+  });
+
+  it('keeps them out, and leaves what that host puts on out of their feed', async () => {
+    await refused(dataService.joinEvent(brunch), /can’t join this one/);
+    assert.deepEqual(await dataService.getHiddenHosts(), [uids.Iris]);
+    const { preloadEventFeed, setHiddenHosts } = require('../lib/eventFeed') as typeof import('../lib/eventFeed');
+    const titles = async () => (await preloadEventFeed({ force: true })).map((event) => event.title);
+    assert.ok((await titles()).includes('Brunch'));
+    setHiddenHosts(await dataService.getHiddenHosts());
+    assert.equal((await titles()).includes('Brunch'), false);
+    setHiddenHosts([]);
+  });
+
+  it('never says so', async () => {
+    const said = (await getAdminDb().collection('users').doc(uids.Pest).collection('notifications').get()).docs;
+    assert.doesNotMatch(JSON.stringify(said.map((doc) => doc.data())) + JSON.stringify(mailTo('Pest')), /blocked/i);
+  });
+
+  it('ends when it is lifted', async () => {
+    await as('Iris');
+    await dataService.unblockUser(uids.Pest);
+    await as('Pest');
+    assert.deepEqual(await dataService.getHiddenHosts(), []);
+    assert.equal((await dataService.joinEvent(brunch)).status, 'waitlisted');
+  });
+});
+
 describe('money', () => {
   const paidFor = async (eventId: string, uid: string, id: string) => {
     const payload = JSON.stringify({
@@ -381,8 +449,9 @@ describe('money', () => {
   };
 
   it('gives the place when Stripe says it was paid, counts it once, and owes it back when called off', async () => {
+    // Straight into the database: the rules let nobody charge for now.
     const made = await getAdminDb().collection('events').add({
-      ...JSON.parse(JSON.stringify(plan('Tasting', { cost: 12, organizer: { uid: uids.Hana, name: 'Hana' } }))),
+      ...JSON.parse(JSON.stringify(plan('Tasting', { cost: 12, place: null, organizer: { uid: uids.Hana, name: 'Hana' } }))),
       createdBy: uids.Hana, status: 'active', attendees: 0, pendingCount: 0, waitlistCount: 0, endsAt: inHours(50),
     });
     await as('Dov');
@@ -398,6 +467,14 @@ describe('money', () => {
     const { refunds } = await dataService.moderate('list');
     assert.deepEqual(refunds.map(({ amount, who }) => ({ amount, who })), [{ amount: 12, who: 'Dov' }]);
     assert.equal((await dataService.moderate('refunded', 'cs_test_1')).refunds.length, 0);
+  });
+
+  it('is not asked for while only free activities are open', async () => {
+    await as('Ali');
+    await refused(dataService.createEvent(plan('Priced', { cost: 12 })), /permission/i);
+    const mine = await dataService.createEvent(plan('Free at first'));
+    await refused(dataService.updateEvent(mine, { cost: 12 }), /permission/i);
+    await refused(callApi('/create-checkout-session', { eventId: mine }), /Nothing can be paid for/);
   });
 
   it('ignores a message Stripe did not sign', async () => {
@@ -451,6 +528,8 @@ describe('leaving for good', () => {
     assert.equal((await db.doc(`users/${uids.Hana}`).get()).exists, false);
     assert.equal((await db.collection('events').where('createdBy', '==', uids.Hana).get()).size, 0);
     assert.equal((await db.collection('ratings').where('rateeUid', '==', uids.Hana).get()).size, 0);
+    const places = (await db.collectionGroup('place').get()).docs.map((doc) => doc.ref.parent.parent!);
+    assert.ok((await Promise.all(places.map((event) => event.get()))).every((event) => event.exists));
     await refused(getAuth().getUser(uids.Hana));
     await as('Cleo');
     assert.equal((await dataService.getUserCommitment(picnic))?.status, 'confirmed');
