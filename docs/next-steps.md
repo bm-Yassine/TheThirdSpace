@@ -30,8 +30,8 @@ Adding it before the push means the same deployment picks it up.
 git push origin main
 ```
 
-The database rules changed with the daily limits (30 December), so they have to go
-online too. **The push first**: wait until the newest deployment in Vercel says
+The database rules changed with the daily limits and the trends (30 December), so
+they have to go online too. **The push first**: wait until the newest deployment in Vercel says
 Ready, then run the command below. The other way round, nobody could write a
 message or put up an activity until the push is live. Anyone with the app already
 open has to reload the page.

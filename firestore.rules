@@ -110,8 +110,8 @@ service cloud.firestore {
         allow read, write: if isUser(userId);
       }
 
-      // Interaction signals used to improve recommendations. Owner-only, and
-      // write-mostly: nothing in the app reads them back.
+      // What someone was shown, opened, saved and joined, for the order of their
+      // own feed. Theirs alone; the server adds everyone's up (api/_trends).
       match /signals/{signalId} {
         allow read, write: if isUser(userId);
       }
@@ -323,6 +323,13 @@ service cloud.firestore {
     match /payments/{paymentId} {
       allow read: if isSignedIn() && resource.data.payerUid == request.auth.uid;
       allow write: if false;
+    }
+
+    // --------------------------------------------------------------- trends
+    // What is popular, as totals. Written by the daily job.
+    match /trends/{document} {
+      allow get: if true;
+      allow list, write: if false;
     }
 
     // Anything not matched above is denied.

@@ -3,19 +3,20 @@
 Written 16 November 2026 from an audit of the code, the live site and every
 screen. This is the working document: phases get ticked off here as they land.
 
-**Where it stands, 29 December 2026.** Everything you asked for and every extra
+**Where it stands, 30 December 2026.** Everything you asked for and every extra
 you approved is built. Every flow now runs against a real database and the real
-security rules, on a local copy with test accounts: 75 tests, plus a walk
-through the site in a browser. Another 384 tests cover the logic and the look.
-Still unproven: the live site, which runs the November version until you push,
-and real emails, which need the account in section 6.
+security rules, on a local copy with test accounts: 78 tests, plus a walk
+through the site in a browser. Another 408 tests cover the logic and the look.
+The first version is live since 30 December. Not seen yet on the live site: a
+real email arriving, a pretend payment, and the moderation page, which all need
+your own sign-in.
 
 ---
 
 ## 1. What the app does
 
 **Built** = done and tested, on a local copy of the database where it needs one.
-Nothing here is proven on the live site yet; that is the last part of Phase 5.
+Walking through it on the live site is the last part of Phase 5.
 
 ### Looking around (no account needed)
 
@@ -144,7 +145,7 @@ Each phase ends with the app deployable and with a stated proof.
       create → join → request/approve → waitlist/promote → leave → chat → end
       the activity → rate both ways → delete account
 - [x] Security-rule tests for every collection, including "user A cannot read user B's private data"
-- **Proof:** `npm run test:local`, 75 of 75 on 30 December. It found two faults
+- **Proof:** `npm run test:local`, 78 of 78 on 30 December. It found two faults
   that would have reached people; both are fixed (section 9). To click around
   yourself: `npm run local`, then http://localhost:5055.
 
@@ -273,7 +274,10 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 9. **A list of the people you have blocked**, to unblock them from (30 December).
 10. **Daily limits** (30 December): 10 new activities and 200 messages per person,
     counted from the first one and held by the database itself.
-11. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
+11. **A feed that learns** (30 December): from what each person does, and slightly
+    from what everyone joins and saves, most of all people alike. How much each
+    part counts moves by a quarter at the most.
+12. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
    service (X7), native store builds (X8).
 
 ## 8. Done means
@@ -302,8 +306,11 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
   forecast and someone's history had arrived, and then stayed: with rain on the
   way it could open on a picnic. It now waits for them, 0.8 seconds at the most.
 - **Two parts of the feed's order did nothing.** The host's ratings were weighed but
-  never looked up; they are now. Making way for what someone has already scrolled
-  past was never connected, and still isn't.
+  never looked up, and what someone had already scrolled past never made way. Both
+  work now.
+- **The record of the feed gave away where people were.** It kept how near each
+  activity was, and a few of those are enough to work out a place, while the
+  privacy text says location never leaves the device. It is no longer kept.
 - **Activities you had already joined kept being recommended.** They go last now.
 - **The Thursday email matched interests by exact word**, so "Music" missed
   something tagged "Jazz". It now matches like the feed does.

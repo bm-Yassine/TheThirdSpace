@@ -1,39 +1,39 @@
+import { Platform } from 'react-native';
+
 import { auth, db } from '../Backend/firebase';
 import { collection, doc, setDoc } from 'firebase/firestore';
 import { DEMO_MODE } from './config';
+import type { SignalAction, SignalRow } from './habits';
+import type { Event } from './types';
 
 /**
  * Interaction logging.
  *
- * The scorer in `lib/recommend.ts` uses hand-chosen weights because there is
- * nothing yet to fit them against. This is what changes that: every impression,
- * open, favourite and join becomes a labelled example. Without recording it
- * from the start there is no way to move past guessed weights later, and the
- * data cannot be recovered retrospectively.
+ * Read back by `lib/taste.ts` to put the person's own feed in order: what they
+ * open, save and join says more than what they ticked when they signed up. Each
+ * impression also keeps what the ranking saw in it, from which the server learns
+ * how much each part should count (lib/tuning).
  *
- * Deliberately minimal — event id, action, timestamp and the score the ranker
- * gave. No dwell tracking, no scroll telemetry, nothing that would need to be
- * disclosed beyond what the privacy policy already says.
+ * Deliberately minimal: which activity, what kind, what was done and when. No
+ * dwell tracking, no scroll telemetry, nothing beyond what the privacy policy
+ * says.
  */
 
-export type SignalAction = 'impression' | 'open' | 'favorite' | 'unfavorite' | 'join' | 'leave';
-
 /** Impressions are frequent; batching keeps this off the critical path. */
-let pending: {
-  eventId: string;
-  action: SignalAction;
-  score?: number;
+let pending: (SignalRow & {
   /** Per-signal values at the moment of the impression. */
   features?: Record<string, number>;
-  at: number;
-}[] = [];
+})[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let flushAt = Infinity;
 
-const FLUSH_AFTER_MS = 8000;
+/** What someone did is worth more than what went by, and there is less of it. */
+const FLUSH_AFTER_MS = { shown: 45_000, done: 3000 };
 const MAX_BATCH = 40;
 
 const flush = async () => {
   flushTimer = null;
+  flushAt = Infinity;
   const batch = pending;
   pending = [];
   if (batch.length === 0) return;
@@ -52,27 +52,36 @@ const flush = async () => {
 };
 
 export const recordSignal = (
-  eventId: string,
+  event: Pick<Event, 'id' | 'type' | 'tags'>,
   action: SignalAction,
-  score?: number,
-  /**
-   * The feature values behind the score. Required to ever fit the weights: a
-   * composite score says nothing about which signal earned it, so without
-   * these the weights can only ever be guesses, and the data cannot be
-   * recovered retrospectively.
-   */
+  /** The values behind its place in the feed. Without them there is nothing to learn from. */
   features?: Record<string, number>
 ) => {
   // Demo mode has no user and no database; logging there would be noise.
   if (DEMO_MODE || !auth.currentUser) return;
 
-  pending.push({ eventId: String(eventId), action, score, features, at: Date.now() });
+  // How near it was stays here: from a few of those, anyone could work out where
+  // someone is, and that never leaves their device.
+  const { proximity, ...rest } = features ?? {};
+  pending.push({
+    eventId: String(event.id),
+    action,
+    at: Date.now(),
+    ...(event.type ? { type: event.type } : {}),
+    ...(event.tags?.length ? { tags: event.tags.slice(0, 6) } : {}),
+    ...(features ? { features: rest } : {}),
+  });
 
   if (pending.length >= MAX_BATCH) {
     flush();
     return;
   }
-  if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_AFTER_MS);
+  const due = Date.now() + (action === 'impression' ? FLUSH_AFTER_MS.shown : FLUSH_AFTER_MS.done);
+  if (due < flushAt) {
+    if (flushTimer) clearTimeout(flushTimer);
+    flushAt = due;
+    flushTimer = setTimeout(flush, due - Date.now());
+  }
 };
 
 /** Called when the feed unmounts so the tail of a session is not lost. */
@@ -80,3 +89,10 @@ export const flushSignals = () => {
   if (flushTimer) clearTimeout(flushTimer);
   return flush();
 };
+
+// Closing the tab or going to another one, before the timer.
+if (Platform.OS === 'web' && typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushSignals();
+  });
+}

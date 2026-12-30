@@ -5,6 +5,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { askForRatings, moderatorNote, passOn, remind, weeklyPicks } from './_daily';
 import { addressOf, emailIsSetUp, sendEmails, type Email } from './_email';
 import { getAdminDb, moderators } from './_lib';
+import { findTrends } from './_trends';
 
 /**
  * Runs once a day, set off by Vercel (see "crons" in vercel.json), which signs
@@ -44,6 +45,8 @@ export default async function handler(request: VercelRequest, response: VercelRe
   await part('reminders', () => remind(db, now, outbox));
   await part('ratings', () => askForRatings(db, now, outbox));
   await part('moderation', () => collect(moderatorNote(db, moderators())));
+  // Before the weekly ideas, which use them.
+  await part('trends', () => findTrends(db, now));
   if (emailIsSetUp()) await part('weekly', () => collect(weeklyPicks(db, now, addressOf)));
   await part('emailed', () => sendEmails(outbox));
 

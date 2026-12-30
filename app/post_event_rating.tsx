@@ -25,6 +25,7 @@ import { forgetTaste, useTaste } from '../lib/taste';
 import { expandInterests } from '../lib/taxonomy';
 import type { Attendee, Event } from '../lib/types';
 import { useEventFeed } from '../lib/useEventFeed';
+import { useTrends } from '../lib/useTrends';
 
 type Person = { uid: string; name: string; photoURL?: string | null; role: 'organizer' | 'attendee' };
 type Said = { quality?: Quality; stars?: number };
@@ -237,6 +238,7 @@ function Afterwards({ stamps, justDone, said }: { stamps: Stamp[]; justDone: str
   const { events } = useEventFeed();
   const { standing } = usePlaces();
   const taste = useTaste();
+  const trends = useTrends();
 
   const open = events.filter((event) => String(event.id) !== justDone && ['open', 'ask'].includes(standing(event)));
   const [pick] = rankEvents(open, {
@@ -246,6 +248,8 @@ function Afterwards({ stamps, justDone, said }: { stamps: Stamp[]; justDone: str
     now: new Date(),
     affinityTags: taste.affinityTags,
     pastTypes: taste.pastTypes,
+    habits: taste.habits,
+    trends,
   });
 
   return (

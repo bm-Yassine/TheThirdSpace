@@ -5,11 +5,13 @@ import { getEventStart } from '../lib/eventTime';
 import { safeImageUrl, whenAndWhere } from '../lib/eventPreview';
 import { rankEvents } from '../lib/recommend';
 import { expandInterests } from '../lib/taxonomy';
+import type { Trends } from '../lib/trends';
 import type { Event } from '../lib/types';
 import { SITE, unsubscribeUrl, type Email } from './_email';
 import { blockedBy } from './_blocking';
 import { notify } from './_notify';
 import { promote, withAddress } from './_participation';
+import { trendsRef } from './_trends';
 
 /** What goes out each morning. See ./daily for when, and who may set it off. */
 
@@ -115,7 +117,11 @@ export const weeklyPicks = async (db: Firestore, now: Date, addressOf: AddressOf
   );
   if (!events.length) return [];
 
-  const wanting = await db.collectionGroup('private').where('email.weekly', '==', true).get();
+  const [wanting, popular] = await Promise.all([
+    db.collectionGroup('private').where('email.weekly', '==', true).get(),
+    trendsRef(db).get(),
+  ]);
+  const trends = (popular.data() as Trends | undefined) ?? null;
   const today = parisDay(now);
   const emails = await Promise.all(
     wanting.docs.map(async (settings): Promise<Email | null> => {
@@ -132,7 +138,7 @@ export const weeklyPicks = async (db: Firestore, now: Date, addressOf: AddressOf
       const person = (profile.data() as any) ?? {};
       const picks = rankEvents(
         events.filter((event) => !taken.has(String(event.id)) && !unwanted.has(String(event.createdBy))),
-        { interests: expandInterests(person.interests ?? []), personality: person.personality ?? null, coords: null, now }
+        { interests: expandInterests(person.interests ?? []), personality: person.personality ?? null, coords: null, now, trends }
       ).slice(0, PICKS);
       if (!picks.length) return null;
 

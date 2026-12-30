@@ -8,15 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://thethirdspaceapp.com"><b>Live app</b></a>
+  <a href="https://thethirdspaceapp.com"><b>Live app</b></a> · <a href="https://github.com/bm-Yassine/TheThirdSpace"><b>Source code</b></a>
 </p>
-
-<!-- ─────────────────────────────────────────────────────────────
-     The app's source repo (TheThirdSpaceApp) is currently private,
-     so it is deliberately not linked here — a 404 in a portfolio
-     piece reads worse than no link. If you make it public, add:
-       · <a href="https://github.com/bm-Yassine/TheThirdSpaceApp"><b>Source code</b></a>
-     ───────────────────────────────────────────────────────────── -->
 
 ---
 
@@ -39,6 +32,7 @@
 |---|---|
 | **Six seconds each** | An activity fills the screen with its photo or video and six seconds of its song, then the next one takes over. Hold or pause to stop the clock |
 | **Ordered for you** | By interests, weather, personality, distance, timing and people you've met. It says why: *"Because you like Cooking"* |
+| **Learns** | From what you open, save and join. A little from everyone: *"Popular with people like you"* |
 | **Ordered by you** | Cards sort by soonest, nearest or popular. Their pictures are blurred and silent |
 
 <!-- ─────────────────────────────────────────────────────────────

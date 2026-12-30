@@ -1,6 +1,8 @@
 import { getEventStart } from './eventTime';
 import { distanceToEvent, formatDistance, type Coords } from './geo';
+import { habitScore, type Habits } from './habits';
 import { personalityScore, type Personality } from './personality';
+import { trendScore, type Trends } from './trends';
 import type { Event } from './types';
 import { weatherReason, weatherScore, type Weather } from './weather';
 
@@ -9,13 +11,13 @@ import { weatherReason, weatherScore, type Weather } from './weather';
  *
  * A transparent weighted scorer, not a trained model: a new city has neither the
  * people nor the activities to train one. What is personal comes from what
- * someone says (interests, how they like to go out), what they have been to, and
- * where and when. It also gives a reason for every activity, which a black box
- * cannot.
+ * someone says (interests, how they like to go out), what they do (lib/habits:
+ * what they open, save and join), and where and when. A little comes from
+ * everyone: what is popular, most of all among people like them (lib/trends).
+ * It also gives a reason for every activity, which a black box cannot.
  *
- * The weights below were chosen by hand. `lib/signals.ts` records what each one
- * was worth every time something is shown, so that they can be fitted once
- * enough people have used it.
+ * The weights below were chosen by hand. What people go on to join and save
+ * moves them, by a quarter at the most (lib/tuning).
  */
 
 export type RecommendContext = {
@@ -26,8 +28,10 @@ export type RecommendContext = {
   affinityTags?: string[];
   /** What they have actually paid before, for judging price fit. */
   typicalSpend?: number;
-  /** Event ids already seen, so the feed does not repeat itself. */
-  seenEventIds?: Set<string>;
+  /** What their own taps say, and what they have already let go by. */
+  habits?: Habits;
+  /** What everyone has been joining and saving. */
+  trends?: Trends | null;
   /** What people say about the host, when anyone has. */
   ratingOf?: (event: Event) => { averageStars: number; ratingCount: number } | null;
   /** Theirs already: hosting it, going, or waiting to hear. Goes last. */
@@ -45,6 +49,8 @@ export type RecommendContext = {
 export type ReasonKind =
   | 'people'
   | 'interest'
+  | 'habit'
+  | 'trend'
   | 'personality'
   | 'weather'
   | 'near'
@@ -58,6 +64,8 @@ export type Reason = { kind: ReasonKind; text: string };
 /** The per-signal values behind a score, each 0..1. */
 export type FeatureVector = {
   interest: number;
+  habit: number;
+  trend: number;
   proximity: number;
   timing: number;
   socialProof: number;
@@ -71,6 +79,8 @@ export type FeatureVector = {
 
 export const FEATURE_KEYS: (keyof FeatureVector)[] = [
   'interest',
+  'habit',
+  'trend',
   'proximity',
   'timing',
   'socialProof',
@@ -99,16 +109,23 @@ export type ScoredEvent = {
 /** Each signal returns 0..1; weights are relative, not probabilities. */
 export const WEIGHTS: Readonly<FeatureVector> = {
   interest: 3.0,
+  // Neutral in the middle, so at most two up or two down.
+  habit: 4.0,
   proximity: 2.2,
   timing: 1.6,
   socialProof: 1.2,
   reputation: 0.9,
   priceFit: 0.7,
-  novelty: 0.6,
+  novelty: 1.2,
+  trend: 1.0,
   personality: 1.8,
   weather: 1.5,
   familiar: 1.4,
 };
+
+/** What people's choices have made of a weight. Held to a quarter here too, whatever was published. */
+const learned = (trends: Trends | null | undefined, key: keyof FeatureVector) =>
+  Math.max(0.75, Math.min(1.25, trends?.weights?.[key] ?? 1));
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
@@ -214,9 +231,9 @@ export const priceFitScore = (event: Event, typicalSpend = 15) => {
   return clamp01(1 - (cost - reference) / (reference * 3));
 };
 
-/** Something already scrolled past should not lead the feed again. */
-export const noveltyScore = (event: Event, seen?: Set<string>) =>
-  seen?.has(String(event.id)) ? 0.2 : 1;
+/** Shown on earlier days and left alone: it makes way for what is new, more each day. */
+export const noveltyScore = (event: Event, habits?: Habits) =>
+  1 / (1 + (habits?.passed.get(String(event.id)) ?? 0) / 2);
 
 /** People you have met going is the strongest nudge there is; two is plenty. */
 export const familiarScore = (count: number) => clamp01(count / 2);
@@ -231,8 +248,10 @@ export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent
   const social = socialProofScore(event);
   const rating = context.ratingOf?.(event);
   const reputation = reputationScore(rating?.averageStars, rating?.ratingCount);
+  const habit = habitScore(event, context.habits);
+  const trend = trendScore(event, context.trends, { interests: context.interests, personality: context.personality });
   const price = priceFitScore(event, context.typicalSpend);
-  const novelty = noveltyScore(event, context.seenEventIds);
+  const novelty = noveltyScore(event, context.habits);
 
   const personality = personalityScore(
     event,
@@ -247,6 +266,8 @@ export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent
 
   const features: FeatureVector = {
     interest: interest.score,
+    habit,
+    trend: trend.score,
     proximity: proximity.score,
     timing,
     socialProof: social,
@@ -258,7 +279,7 @@ export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent
     familiar,
   };
 
-  const score = FEATURE_KEYS.reduce((total, key) => total + WEIGHTS[key] * features[key], 0);
+  const score = FEATURE_KEYS.reduce((total, key) => total + WEIGHTS[key] * learned(context.trends, key) * features[key], 0);
 
   // Shown strongest first. Weather is worth a mention whichever way it cuts,
   // since it changes what someone brings even when it does not change whether
@@ -274,6 +295,9 @@ export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent
     interest.matched.length > 0 && `Because you like ${interest.matched.slice(0, 2).join(' and ')}`,
     WEIGHTS.interest * interest.score
   );
+  const another = !context.habits?.tapped.has(String(event.id));
+  offer('habit', another && habit >= 0.62 && 'Like others you’ve picked', WEIGHTS.habit * habit);
+  offer('trend', trend.reason, 1.3);
   offer('weather', skyLine, 1.7);
   offer('personality', personality.reason, WEIGHTS.personality * personality.score);
   offer(

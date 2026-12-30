@@ -12,6 +12,7 @@ import {
   timingScore,
   type RecommendContext,
 } from '../recommend';
+import { NO_HABITS } from '../habits';
 import type { Event } from '../types';
 
 const NOW = new Date('2026-09-10T12:00:00');
@@ -230,9 +231,11 @@ describe('what someone has already settled', () => {
 });
 
 describe('noveltyScore', () => {
-  it('demotes something already seen', () => {
+  it('lets something already passed by make way, more each day', () => {
     const e = makeEvent({ id: 'x' });
-    assert.ok(noveltyScore(e, new Set(['x'])) < noveltyScore(e, new Set()));
+    const after = (days: number) => noveltyScore(e, { ...NO_HABITS, passed: new Map([['x', days]]) });
+    assert.equal(after(0), 1);
+    assert.ok(after(1) < 1 && after(3) < after(1) && after(3) > 0);
   });
 });
 

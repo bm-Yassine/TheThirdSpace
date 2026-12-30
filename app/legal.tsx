@@ -27,7 +27,8 @@ const PRIVACY: Clause[] = [
     body: [
       'Account: your email address and the name you choose. Your password is handled by Firebase Authentication and is never visible to us.',
       'Profile: anything you add, such as a bio, your interests, how you like to go out, and a photo.',
-      'What you do in the feed: which activities you were shown, opened, saved and joined, kept with your account and used only to order your own feed. It is deleted with your account.',
+      'What you do in the feed: which activities you were shown, opened, saved and joined. It is kept with your account, puts your own feed in order, and is deleted with your account.',
+      'What is popular: once a day we add up what everyone has joined and saved, overall and among people who share an interest or a way of going out, and use it in the order of everyone’s feed. Only totals of three people or more are kept, and never who they were.',
       'Events: the events you create, including their location, and the events you join, favourite or are waitlisted for.',
       'Messages: the content of messages you send to other users.',
       'Ratings: the qualities and star ratings you give and receive after an event.',

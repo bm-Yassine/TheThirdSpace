@@ -82,7 +82,7 @@ describe('someone without an account', () => {
   it('can look at activities, and at nothing about people', async () => {
     assert.ok((await getDoc(at(`events/${dinner}`))).exists());
     for (const path of [
-      `users/${uids.Vera}`, `events/${dinner}/participants/${uids.Gus}`, `events/${dinner}/place/exact`,
+      `users/${uids.Vera}`, `users/${uids.Vera}/signals/any`, `events/${dinner}/participants/${uids.Gus}`, `events/${dinner}/place/exact`,
       `conversations/${thread}`, 'payments/cs_1', 'reports/r1', `suspensions/${uids.Vera}`,
     ]) await denied(getDoc(at(path)));
     for (const name of ['users', 'ratings', 'conversations', 'payments', 'reports', 'suspensions']) {
@@ -143,6 +143,13 @@ describe('another member', () => {
     await denied(setDoc(at(`events/${dinner}/participants/${uids.Eve}`), { uid: uids.Eve, status: 'confirmed' }));
     await denied(setDoc(at(`users/${uids.Eve}/commitments/${dinner}`), { eventId: dinner, status: 'confirmed' }));
     await denied(updateDoc(at(`events/${dinner}`), { attendees: 50 }));
+  });
+
+  it('can see what is popular, and not decide it', async () => {
+    await getDoc(at('trends/now'));
+    await denied(setDoc(at('trends/now'), { everyone: { events: { [dinner]: 1 }, kinds: {} } }));
+    await denied(getDocs(collectionGroup(db, 'signals')));
+    await denied(getDocs(collectionGroup(db, 'favorites')));
   });
 
   it('cannot say they paid, or call off a suspension', async () => {

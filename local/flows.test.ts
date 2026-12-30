@@ -625,6 +625,41 @@ describe('the daily job', () => {
     assert.equal((await notices('Hana')).filter((kind) => kind === 'event_reminder').length, reminders);
   });
 
+  it('finds what is popular, once three people agree, and says it to everyone', async () => {
+    await as('Hana');
+    const fair = await dataService.createEvent(plan('Book fair', { type: 'Learning' }));
+    const quiet = await dataService.createEvent(plan('Quiet one', { type: 'Making' }));
+    for (const [n, name] of ['Pia', 'Quin', 'Rosa'].entries()) {
+      await signUp(name);
+      await dataService.updateUserProfile(uids[name], { interests: ['Learning'] });
+      if (n < 2) await dataService.joinEvent(fair);
+      else await dataService.addToFavorites(fair);
+      if (n < 2) await dataService.addToFavorites(quiet);
+    }
+    const said = await (await run('local-only')).json();
+    assert.ok(said.trends.people >= 3, JSON.stringify(said));
+
+    await as(null);
+    const trends = (await dataService.getTrends())!;
+    assert.ok(trends.everyone.events[fair] > 0 && trends.groups.learning.events[fair] > 0);
+    assert.equal(trends.everyone.events[quiet], undefined);
+    for (const name of ['Pia', 'Quin', 'Rosa']) assert.ok(!JSON.stringify(trends).includes(uids[name]));
+  });
+
+  it('learns from what someone does in their feed, and never writes down how near it was', async () => {
+    const { flushSignals, recordSignal } = require('../lib/signals') as typeof import('../lib/signals');
+    await as('Pia');
+    const event = { id: 'x', type: 'Music', tags: ['Jazz'] };
+    recordSignal(event, 'impression', { interest: 0.4, proximity: 0.93 });
+    recordSignal(event, 'favorite');
+    await flushSignals();
+    const rows = await dataService.getSignals();
+    assert.deepEqual(rows.map(({ action, type }) => [action, type]), [['impression', 'Music'], ['favorite', 'Music']]);
+    assert.ok(!/proximity|0\.93/.test(JSON.stringify(rows)));
+    await as('Quin');
+    assert.deepEqual(await dataService.getSignals(), []);
+  });
+
   it('stops emailing whoever pressed the link in one', async () => {
     const link = mail.map((message) => /https:\/\/[^"]*\/api\/emails\?[^"]*/.exec(message.html)?.[0]).find(Boolean)!;
     const { search } = new URL(link.replace(/&amp;/g, '&'));

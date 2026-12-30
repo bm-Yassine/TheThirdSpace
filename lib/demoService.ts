@@ -81,6 +81,10 @@ export const demoService = {
     return delay(filters?.limit ? events.slice(0, filters.limit) : events);
   },
 
+  async getTrends() {
+    return null;
+  },
+
   async getUpcomingEvents() {
     return delay(demoEventList());
   },

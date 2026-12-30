@@ -165,7 +165,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
 
       // Shown at once, and put back if it did not take.
       set(!wasSaved);
-      recordSignal(id, wasSaved ? 'unfavorite' : 'favorite');
+      recordSignal(event, wasSaved ? 'unfavorite' : 'favorite');
       (wasSaved ? dataService.removeFromFavorites(id) : dataService.addToFavorites(id)).catch(() => {
         set(wasSaved);
         showAlert('That didn’t save', 'Check your connection and try again.');
@@ -192,7 +192,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
         setPlaces((current) =>
           new Map(current).set(id, { status: outcome.status, reason: outcome.reason as AttendeeReason })
         );
-        recordSignal(id, 'join');
+        recordSignal(event, 'join');
         invalidateEventFeedCache();
         if (outcome.reason === 'payment') {
           router.push({ pathname: '/payment', params: { eventId: id } });
@@ -235,7 +235,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
                     next.delete(id);
                     return next;
                   });
-                  recordSignal(id, 'leave');
+                  recordSignal(event, 'leave');
                   invalidateEventFeedCache();
                   resolve(true);
                 } catch (error: any) {

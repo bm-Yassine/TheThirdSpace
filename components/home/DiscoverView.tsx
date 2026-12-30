@@ -19,7 +19,7 @@ import { createClipPlayer, type ClipPlayer } from '../../lib/clipPlayer';
 import { formatEventDateLabel, formatEventTimeRange } from '../../lib/eventTime';
 import { distanceToEvent, formatDistance } from '../../lib/geo';
 import { useReducedMotion } from '../../lib/motion';
-import { joinLabel, usePlaces } from '../../lib/places';
+import { joinLabel, usePlaces, type Standing } from '../../lib/places';
 import { rankEvents, type Reason, type ReasonKind, type ScoredEvent } from '../../lib/recommend';
 import { flushSignals, recordSignal } from '../../lib/signals';
 import { isKnown, useFamiliarFaces, useHostRatings, useTaste } from '../../lib/taste';
@@ -28,6 +28,7 @@ import type { Event } from '../../lib/types';
 import { useEventFeed } from '../../lib/useEventFeed';
 import { useForecasts } from '../../lib/useForecasts';
 import { useNearby } from '../../lib/useNearby';
+import { useTrends } from '../../lib/useTrends';
 import Avatar from '../Avatar';
 import EmptyFeed from '../EmptyFeed';
 import EventMediaBackground, { primaryMedia } from '../EventMediaBackground';
@@ -41,12 +42,17 @@ import ViewSwitcher, { type ViewMode } from './ViewSwitcher';
 /** As many as anyone will sit through, best first. */
 const MOST = 20;
 
+/** Theirs already, one way or another: nothing left to recommend, or to learn from. */
+const SETTLED: Standing[] = ['hosting', 'in', 'asked', 'waiting'];
+
 /** The longest the first activity waits for a better idea of which it should be. */
 const PATIENCE = 800;
 
 const REASON_LOOK: Record<ReasonKind, { icon: IconName; hue: Hue }> = {
   people: { icon: 'people', hue: 'coral' },
   interest: { icon: 'heart', hue: 'indigo' },
+  habit: { icon: 'heart', hue: 'indigo' },
+  trend: { icon: 'people', hue: 'coral' },
   personality: { icon: 'sparkle', hue: 'indigo' },
   weather: { icon: 'sun', hue: 'mint' },
   near: { icon: 'near', hue: 'mint' },
@@ -90,6 +96,7 @@ export default function DiscoverView({
   const familiarCount = useFamiliarFaces(events, taste.met);
   const ratingOf = useHostRatings(events);
   const { standing } = usePlaces();
+  const trends = useTrends();
 
   // The first one shown stays put whatever arrives afterwards, so it is worth a
   // moment to choose it knowing who is looking, where they are, and the weather.
@@ -99,6 +106,7 @@ export default function DiscoverView({
     !loadingProfile &&
     (!user || isKnown(taste)) &&
     nearby.status !== 'requesting' &&
+    trends !== undefined &&
     forecastIn;
   const [ready, setReady] = useState(informed);
   useEffect(() => {
@@ -122,9 +130,11 @@ export default function DiscoverView({
         weatherFor,
         familiarCount,
         ratingOf,
-        settled: (event) => ['hosting', 'in', 'asked', 'waiting'].includes(standing(event)),
+        habits: taste.habits,
+        trends,
+        settled: (event) => SETTLED.includes(standing(event)),
       }).slice(0, MOST),
-    [events, profile?.interests, profile?.personality, nearby.coords, taste, weatherFor, familiarCount, ratingOf, standing, ready]
+    [events, profile?.interests, profile?.personality, nearby.coords, taste, weatherFor, familiarCount, ratingOf, standing, trends, ready]
   );
 
   /**
@@ -321,7 +331,7 @@ export default function DiscoverView({
   // ---- what gets shown is what the ranking can learn from
 
   useEffect(() => {
-    if (showing) recordSignal(String(showing.event.id), 'impression', showing.score, showing.features);
+    if (showing && !SETTLED.includes(standing(showing.event))) recordSignal(showing.event, 'impression', showing.features);
     // Once per turn, whatever else re-renders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turn, showing?.event.id]);
@@ -461,7 +471,7 @@ const Page = React.memo(function Page({
   const why = reasons.filter((reason) => reason.kind !== 'filling').slice(0, 2);
 
   const open = () => {
-    recordSignal(String(event.id), 'open');
+    recordSignal(event, 'open');
     router.push({ pathname: '/activity_detail', params: { eventId: String(event.id) } });
   };
 

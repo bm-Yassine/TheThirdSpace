@@ -11,6 +11,7 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 **Looking around, no account needed**
 - Activity view: one activity at a time, swapping every six seconds with its song. Hold or pause to stop the clock
 - Ordered by interests, distance, personality, timing, weather, familiar faces, how full it is, the host's ratings and the price, with the reasons shown. What you've already joined goes last
+- Learns from what each person opens, saves, joins and scrolls past, and a little from everyone: what is popular, most of all among people alike, and how much each part of the order should count
 - Cards: search, filters, and sorting by soonest, nearest or popular
 - Map, "near me", and share links that preview as the activity they point to
 
@@ -53,7 +54,6 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 
 ## Later
 
-- Let the feed learn from what each person opens, saves and joins, and make way for what they've already scrolled past. `lib/signals.ts` already records it
 - Load each screen's code only when it is opened
 - Recurring activities
 - Automatic refunds, and payouts to hosts through Stripe Connect
@@ -71,4 +71,5 @@ and weekly streaks.
 - **Ticket money lands with the platform, not the host.** Refunds and payouts are done by hand. Holding money for others can need a licence, so real payments wait for professional advice, or for Stripe Connect.
 - **Blocking hides, it cannot erase.** Activities are public, so someone who is blocked can still see them signed out, with the area and not the address.
 - **The feed is fetched, then sorted on the device.** Fine at this size; it needs a server query once there are thousands of activities.
+- **Trends are a day old and need people.** They are added up each morning, and say nothing until three people agree on something.
 - **The daily emails go out once a day**, so an activity added in the afternoon for the same evening gets no reminder.

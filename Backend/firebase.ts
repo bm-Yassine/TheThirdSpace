@@ -59,12 +59,14 @@ import { DEMO_MODE, LOCAL_PROJECT, PAYMENTS_API_BASE_URL, RECAPTCHA_SITE_KEY } f
 import type { ModerationAction, ModerationQueue } from '../lib/moderation';
 import type { Personality } from '../lib/personality';
 import { demoService } from '../lib/demoService';
+import type { Trends } from '../lib/trends';
 import { startAppCheck } from '../lib/appCheck';
 import { withTimeout } from '../lib/async';
 import { DEFAULT_EVENT_DURATION_MINUTES, getEventStart, hasEventEnded, toMillis } from '../lib/eventTime';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from '../lib/types';
 import type { AppNotification } from '../lib/notificationCopy';
 import { DAILY, DAY_MS, DailyLimitError, type DailyKind } from '../lib/limits';
+import type { SignalRow } from '../lib/habits';
 import { normalizeStatus } from '../lib/participation';
 import { fullPlace, publicPlace, type ExactPlace } from '../lib/place';
 
@@ -658,6 +660,22 @@ const firestoreDataService = {
     }
 
     return null;
+  },
+
+  /** Your own latest taps, for putting your feed in order. See lib/habits. */
+  async getSignals(): Promise<SignalRow[]> {
+    const user = auth.currentUser;
+    if (!user) return [];
+    const latest = await getDocs(
+      query(collection(db, 'users', user.uid, 'signals'), orderBy('recordedAt', 'desc'), limit(60))
+    );
+    return latest.docs.flatMap((snap) => (snap.data().events ?? []) as SignalRow[]);
+  },
+
+  /** What is popular, added up by the server once a day. See lib/trends. */
+  async getTrends(): Promise<Trends | null> {
+    const found = await getDoc(doc(db, 'trends', 'now'));
+    return found.exists() ? (found.data() as Trends) : null;
   },
 
   /** The address, for the host and whoever has a place. Null for anyone else. */
