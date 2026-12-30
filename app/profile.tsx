@@ -50,7 +50,7 @@ const STANDING: Record<string, { label: string; hue: Hue }> = {
 
 /** Your own page: your level, what you have been to, what is next. */
 export default function ProfileScreen() {
-  const { user, profile, initializing, patchProfile, signOut } = useAuth();
+  const { user, profile, initializing, patchProfile, refreshProfile, signOut } = useAuth();
   const { standing, refresh } = usePlaces();
   const person = usePerson(user?.uid ?? '');
   const { reload } = person;
@@ -59,6 +59,11 @@ export default function ProfileScreen() {
   const [upcoming, setUpcoming] = useState<Event[]>([]);
   const [toRate, setToRate] = useState<{ event: Event }[]>([]);
   const [editing, setEditing] = useState(false);
+  // Never an empty form over a profile that didn't load: saving it would blank theirs.
+  const edit = async () => {
+    if (profile || (await refreshProfile())) setEditing(true);
+    else showAlert('Your profile didn’t load', 'Check your connection and try again.');
+  };
   const [deleting, setDeleting] = useState(false);
   const [seeingBlocked, setSeeingBlocked] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -174,7 +179,7 @@ export default function ProfileScreen() {
                 ))}
               </View>
             )}
-            <Button title="Edit your profile" icon="edit" variant="secondary" onPress={() => setEditing(true)} />
+            <Button title="Edit your profile" icon="edit" variant="secondary" onPress={edit} />
           </View>
 
           <Praise person={person} title="What people say" />

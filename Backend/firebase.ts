@@ -8,6 +8,9 @@ import {
   initializeAuth,
   type Auth,
   signInWithEmailAndPassword,
+  signInWithCredential,
+  getAdditionalUserInfo,
+  GoogleAuthProvider,
   createUserWithEmailAndPassword,
   signOut,
   sendPasswordResetEmail,
@@ -175,6 +178,20 @@ export { auth };
 export const authService = {
   async signIn(email: string, password: string) {
     return await signInWithEmailAndPassword(auth, email, password);
+  },
+
+  /** `idToken` is Google's word for who this is. */
+  async signInWithGoogle(idToken: string) {
+    const result = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    // Asked of Firebase, not by looking for a profile: AuthProvider is writing one
+    // at this very moment, and a new person would miss onboarding.
+    const isNewUser = getAdditionalUserInfo(result)?.isNewUser ?? false;
+    if (isNewUser) {
+      await dataService.ensureUserProfileFromAuthUser(result.user).catch((error) =>
+        console.warn('Profile document could not be created at signup:', error)
+      );
+    }
+    return { user: result.user, isNewUser };
   },
 
   async signUp(email: string, password: string, displayName?: string) {
@@ -447,7 +464,9 @@ const firestoreDataService = {
   },
 
   async ensureUserProfileFromAuthUser(user: User, displayNameOverride?: string) {
-    const existing = await this.getUserProfile(user.uid).catch(() => null);
+    // Left to fail when the connection is down. Taking "could not read it" for
+    // "has none" would write a blank profile over the real one.
+    const existing = await this.getUserProfile(user.uid);
     if (existing) {
       // Profiles created before the fix carry the owner's email in a document
       // every signed-in user can read. Remove it the next time they sign in.

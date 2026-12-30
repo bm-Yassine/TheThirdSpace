@@ -2,8 +2,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
-import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
-import { auth, dataService, googleClientIds } from '../Backend/firebase';
+import { authService, googleClientIds } from '../Backend/firebase';
 
 /**
  * Google sign-in.
@@ -19,6 +18,13 @@ import { auth, dataService, googleClientIds } from '../Backend/firebase';
 
 // Required on web so the popup can hand the result back to the opener.
 WebBrowser.maybeCompleteAuthSession();
+
+/**
+ * Where Google sends people back to. It has to be a screen that loads this file,
+ * or the line above never runs and the popup just shows the app. The full address
+ * must be listed in Google Cloud under the web client's redirect URIs.
+ */
+const RETURN_TO = { path: 'login' };
 
 /**
  * True when real client IDs exist for the current platform.
@@ -47,7 +53,8 @@ export type GoogleSignInState = {
  */
 export function useGoogleSignIn(options: {
   onSuccess: (isNewUser: boolean) => void;
-  onError: (message: string) => void;
+  /** `null` when they closed Google's window themselves: nothing to say. */
+  onError: (message: string | null) => void;
 }): GoogleSignInState {
   const available = isGoogleConfigured();
 
@@ -55,12 +62,15 @@ export function useGoogleSignIn(options: {
     clientId: googleClientIds.webClientId || undefined,
     iosClientId: googleClientIds.iosClientId || undefined,
     androidClientId: googleClientIds.androidClientId || undefined,
-  });
+  }, RETURN_TO);
 
   useEffect(() => {
     if (!response) return;
 
-    if (response.type === 'dismiss' || response.type === 'cancel') return;
+    if (response.type === 'dismiss' || response.type === 'cancel') {
+      options.onError(null);
+      return;
+    }
 
     if (response.type === 'error') {
       options.onError(response.error?.message || 'Google sign-in failed.');
@@ -75,34 +85,16 @@ export function useGoogleSignIn(options: {
       return;
     }
 
-    (async () => {
-      try {
-        const credential = GoogleAuthProvider.credential(idToken);
-        const result = await signInWithCredential(auth, credential);
-
-        // A Google account arrives with a name and photo; seed the profile
-        // from them so the user does not land on an empty profile.
-        const existing = await dataService.getUserProfile(result.user.uid).catch(() => null);
-        const isNewUser = !existing;
-
-        if (isNewUser) {
-          await dataService.createUserProfile(result.user.uid, {
-            displayName: result.user.displayName || 'User',
-            photoURL: result.user.photoURL || null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          });
-        }
-
-        options.onSuccess(isNewUser);
-      } catch (error: any) {
+    authService
+      .signInWithGoogle(idToken)
+      .then(({ isNewUser }) => options.onSuccess(isNewUser))
+      .catch((error: any) =>
         options.onError(
           error?.code === 'auth/account-exists-with-different-credential'
             ? 'That email already has a password account. Sign in with your password instead.'
             : error?.message || 'Could not complete Google sign-in.'
-        );
-      }
-    })();
+        )
+      );
     // options is recreated per render; depending on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [response]);
@@ -111,7 +103,9 @@ export function useGoogleSignIn(options: {
     available,
     ready: !!request,
     signIn: () => {
-      promptAsync();
+      promptAsync().catch(() =>
+        options.onError('Your browser blocked Google’s window. Allow pop-ups for this site, then try again.')
+      );
     },
   };
 }

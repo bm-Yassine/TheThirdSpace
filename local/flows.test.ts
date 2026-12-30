@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
+import { disableNetwork, enableNetwork } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getAuth } from 'firebase-admin/auth';
 
 import {
-  API_PORT, PASSWORD, as, auth, authService, callApi, dataService, emailOf, getAdminDb, inHours,
+  API_PORT, PASSWORD, as, auth, authService, callApi, dataService, db, emailOf, getAdminDb, inHours,
   openConfirmationLink, plan, signUp, storage, uids, wipe,
 } from './client';
 import { startServer } from './server';
@@ -694,6 +695,45 @@ describe('the daily job', () => {
     assert.equal(await forgetDistances(db, inDays(8)), 1);
     assert.equal(await forgetDistances(db, inDays(9)), 0);
     assert.equal(await forgetDistances(db, inDays(10)), 'finished');
+  });
+
+  it('signs in with Google, and knows who is new', async () => {
+    // What Google vouches for, in the form the local stand-in for it accepts.
+    const google = (name: string) =>
+      JSON.stringify({ sub: `google-${name}`, email: emailOf(name), email_verified: true, name });
+    await as(null);
+    const first = await authService.signInWithGoogle(google('Uma'));
+    assert.equal(first.isNewUser, true);
+    assert.equal((await dataService.getUserProfile(first.user.uid))!.displayName, 'Uma');
+    await dataService.updateUserProfile(first.user.uid, { bio: 'Here for the music.' });
+
+    await as(null);
+    const again = await authService.signInWithGoogle(google('Uma'));
+    assert.deepEqual([again.isNewUser, again.user.uid], [false, first.user.uid]);
+    assert.equal((await dataService.getUserProfile(again.user.uid))!.bio, 'Here for the music.');
+
+    // Someone who joined with a password first keeps their account.
+    await signUp('Vic');
+    await as(null);
+    const linked = await authService.signInWithGoogle(google('Vic'));
+    assert.deepEqual([linked.isNewUser, linked.user.uid], [false, uids.Vic]);
+  });
+
+  it('never writes a blank profile over one it could not read', async () => {
+    // Made elsewhere, so nothing about it is remembered here: the app opens fresh.
+    const { uid } = await getAuth().createUser({ email: emailOf('Tess'), password: PASSWORD, displayName: 'Tess' });
+    const theirs = { uid, displayName: 'Tess B', bio: 'Bakes on Sundays.', interests: ['Food & Drink'] };
+    await getAdminDb().doc(`users/${uid}`).set(theirs);
+    await as('Tess');
+
+    await disableNetwork(db);
+    const opening = dataService.ensureUserProfileFromAuthUser(auth.currentUser!).catch(() => null);
+    await new Promise((wait) => setTimeout(wait, 300));
+    await enableNetwork(db);
+    await opening;
+    assert.deepEqual((await getAdminDb().doc(`users/${uid}`).get()).data(), theirs);
+    // And it opens as usual once the connection is back.
+    assert.equal((await dataService.ensureUserProfileFromAuthUser(auth.currentUser!)).bio, 'Bakes on Sundays.');
   });
 
   it('stops emailing whoever pressed the link in one', async () => {

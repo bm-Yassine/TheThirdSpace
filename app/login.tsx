@@ -323,6 +323,7 @@ function explain(code?: string): string {
     case 'auth/too-many-requests':
       return 'Too many tries. Wait a few minutes, or reset your password.';
     case 'auth/network-request-failed':
+    case 'unavailable':
       return 'No connection. Check your internet and try again.';
     default:
       return 'Something went wrong signing you in. Try again.';

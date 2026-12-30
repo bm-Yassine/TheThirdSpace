@@ -5,7 +5,7 @@ screen. This is the working document: phases get ticked off here as they land.
 
 **Where it stands, 30 December 2026.** Everything you asked for and every extra
 you approved is built. Every flow now runs against a real database and the real
-security rules, on a local copy with test accounts: 79 tests, plus a walk
+security rules, on a local copy with test accounts: 81 tests, plus a walk
 through the site in a browser. Another 408 tests cover the logic and the look.
 The first version is live since 30 December. Not seen yet on the live site: a
 real email arriving, a pretend payment, and the moderation page, which all need
@@ -145,7 +145,7 @@ Each phase ends with the app deployable and with a stated proof.
       create → join → request/approve → waitlist/promote → leave → chat → end
       the activity → rate both ways → delete account
 - [x] Security-rule tests for every collection, including "user A cannot read user B's private data"
-- **Proof:** `npm run test:local`, 79 of 79 on 30 December. It found two faults
+- **Proof:** `npm run test:local`, 81 of 81 on 30 December. It found two faults
   that would have reached people; both are fixed (section 9). To click around
   yourself: `npm run local`, then http://localhost:5055.
 
@@ -312,6 +312,11 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
   activity was, and a few of those are enough to work out a place, while the
   privacy text says location never leaves the device. It is no longer kept, and
   the daily job takes it out of the older records.
+- **Google sign-in never worked on the live site.** Google was never given the
+  app's address, and the app sent people back to a page that couldn't finish the
+  sign-in. The app's part is fixed; the address is step 4b in `docs/next-steps.md`.
+- **A dropped connection could blank a profile.** Opening the app at the wrong
+  moment took "could not read it" for "has none", and wrote an empty one over it.
 - **Activities you had already joined kept being recommended.** They go last now.
 - **The Thursday email matched interests by exact word**, so "Music" missed
   something tagged "Jazz". It now matches like the feed does.

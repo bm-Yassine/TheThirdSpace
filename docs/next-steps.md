@@ -10,6 +10,7 @@ names change now and then; the place to look stays the same.
 | 2 | Vercel | Two values and your name | Done, 30 December |
 | 3 | Stripe | One pretend payment on the live site | 10 min |
 | 4 | Google Cloud | Restrict the key | Done, 30 December |
+| 4b | Google Cloud | Google sign-in: the address to come back to | 5 min |
 | 5 | Google Cloud and Firebase | App Check | Works since 30 December; Enforce in a few days |
 | 6 | Resend and Vercel | Emails | Set up 30 December; one check left |
 | 7 | Stripe and Vercel | Real payments | When section 7 is settled |
@@ -122,6 +123,20 @@ If one of those fails, set the restriction back to None and say which.
 
 After this, `npx expo start` on your own machine can't reach the real database.
 Use `npm run local` or demo mode, or add `localhost:8081/*` to the list.
+
+### 4b. Google sign-in: the address to come back to
+
+1. Open [Google Cloud credentials](https://console.cloud.google.com/apis/credentials?project=thirdspace-8092b).
+   Under **OAuth 2.0 Client IDs**, click the web client whose ID starts with
+   `258758943296-p4o6gvj`.
+2. Under **Authorized redirect URIs**, press **Add URI** and paste
+   `https://thethirdspaceapp.com/login`. Leave the one that is already there.
+3. Save. It can take from five minutes to a few hours.
+4. Open [Audience](https://console.cloud.google.com/auth/audience?project=thirdspace-8092b).
+   If the publishing status says **Testing**, press **Publish app**. Otherwise only
+   the test users listed there can sign in with Google.
+
+To use it from `npx expo start`, add `http://localhost:8081/login` as well.
 
 ## 5. Google Cloud and Firebase: App Check
 
