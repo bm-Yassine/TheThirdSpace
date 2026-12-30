@@ -15,7 +15,7 @@ import { showAlert } from '../lib/alert';
 import { useAuth } from '../lib/auth';
 import { invalidateEventFeedCache } from '../lib/eventFeed';
 import { formatEventDate, formatEventTime, hasEventEnded } from '../lib/eventTime';
-import { formatPrice } from '../lib/money';
+import { formatPrice, formatTotal } from '../lib/money';
 import { isAwaitingPayment } from '../lib/participation';
 import type { Attendee, Event } from '../lib/types';
 
@@ -23,7 +23,7 @@ type Group = 'asking' | 'paying' | 'going' | 'waiting';
 
 const GROUPS: { key: Group; title: string; icon: IconName }[] = [
   { key: 'asking', title: 'Waiting for your answer', icon: 'person' },
-  { key: 'paying', title: 'Approved, still to pay', icon: 'payment' },
+  { key: 'paying', title: 'Still to pay', icon: 'payment' },
   { key: 'going', title: 'Going', icon: 'personCheck' },
   { key: 'waiting', title: 'Waitlist', icon: 'waiting' },
 ];
@@ -91,7 +91,11 @@ export default function ManageScreen() {
   const off = event.status === 'cancelled';
   const over = hasEventEnded(event);
   const capacity = Number(event.maxAttendees || 0);
-  const paid = Number(event.cost || 0) > 0;
+  // What each person really paid, since the price may have changed in between.
+  const collected = groups.going
+    .filter((person) => person.paymentStatus === 'completed')
+    .reduce((sum, person) => sum + Number(person.paidAmount ?? event.cost ?? 0), 0);
+  const paid = Number(event.cost || 0) > 0 || collected > 0;
 
   const answer = async (person: Attendee, say: 'approve' | 'decline') => {
     setAnswering(person.uid);
@@ -110,7 +114,7 @@ export default function ManageScreen() {
   const turnDown = (person: Attendee, group: Group) =>
     showAlert(
       group === 'asking' ? `Turn down ${person.name}?` : `Remove ${person.name}?`,
-      group === 'going' && paid
+      group === 'going' && person.paymentStatus === 'completed'
         ? 'They’ve paid, so they’ll get all of it back. The next person on the waitlist takes the place.'
         : group === 'going'
           ? 'They’ll be told, and the next person on the waitlist takes the place.'
@@ -164,7 +168,7 @@ export default function ManageScreen() {
           </Text>
           {paid && (
             <Text style={[Type.small, { color: Color.text2 }]}>
-              {formatPrice(groups.going.filter((p) => p.paymentStatus === 'completed').length * Number(event.cost))} collected so far
+              {formatTotal(collected)} collected so far
             </Text>
           )}
           {!paid && <Text style={[Type.small, { color: Color.text2 }]}>Free to join</Text>}
@@ -204,7 +208,7 @@ export default function ManageScreen() {
               uid={person.uid}
               name={person.name}
               photoURL={person.photoURL}
-              detail={paid && key === 'going' ? (person.paymentStatus === 'completed' ? 'Paid' : 'Not paid') : undefined}
+              detail={paid && key === 'going' ? (person.paymentStatus === 'completed' ? `Paid ${formatPrice(person.paidAmount ?? event.cost)}` : 'Joined while it was free') : undefined}
               actions={
                 <>
                   <IconButton

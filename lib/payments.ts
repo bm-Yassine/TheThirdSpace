@@ -47,6 +47,8 @@ export const confirmCheckout = async (sessionId: string) => {
     paid: boolean;
     eventId?: string;
     status?: string;
+    /** Why the money is owed back, when it is. */
+    goingBack?: 'cancelled' | 'removed' | 'twice' | null;
   }>;
 };
 

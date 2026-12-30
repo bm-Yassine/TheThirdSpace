@@ -1,5 +1,6 @@
 import { demoEvents } from './demoEvents';
 import { publicPlace, type ExactPlace } from './place';
+import { countedStatus } from './participation';
 import type { Attendee, Event, Rating, ReputationSummary } from './types';
 import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } from '../Backend/firebase';
 
@@ -157,7 +158,7 @@ const seedEvents = (): any[] => [
   ...hostedEvents.map((event) => ({
     ...event,
     attendees: countBy(String(event.id), 'confirmed'),
-    pendingCount: countBy(String(event.id), 'pending'),
+    pendingCount: (hostedParticipants[String(event.id)] || []).filter((p) => countedStatus(p) === 'pending').length,
     waitlistCount: countBy(String(event.id), 'waitlisted'),
   })),
   ...demoEvents.map((event) => ({

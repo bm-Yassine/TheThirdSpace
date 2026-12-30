@@ -43,7 +43,7 @@ Nothing here is proven on the live site yet; that is the last part of Phase 5.
 |---|---|
 | Join instantly, ask the host, or wait in line. The next person moves up by themselves | Built |
 | Give up a place | Built |
-| Paid activities in euros, with money owed back listed for you | Built, switched off for launch |
+| Paid activities in euros: paying is what puts someone on the list. Money owed back is listed for you | Built, proven locally with a stand-in for Stripe; the live site is still in Stripe's test mode |
 | Save for later | Built |
 
 ### Hosting
@@ -110,7 +110,8 @@ Nothing here is proven on the live site yet; that is the last part of Phase 5.
 ## 3. Audit — launch problems that were not on your list
 
 *As found on 16 November. Fixed: B1 to B9 (B2 takes effect when the rules are
-deployed; B3 no longer applies while activities are free). Open: B10, B11.*
+deployed; B3 in part: euros and a refund list, while payouts to hosts are by
+hand). Open: B10, B11.*
 
 | # | Problem | Why it matters |
 |---|---|---|
@@ -140,7 +141,7 @@ Each phase ends with the app deployable and with a stated proof.
       create → join → request/approve → waitlist/promote → leave → chat → end
       the activity → rate both ways → delete account
 - [x] Security-rule tests for every collection, including "user A cannot read user B's private data"
-- **Proof:** `npm run test:local`, 63 of 63 on 29 December. It found two faults
+- **Proof:** `npm run test:local`, 66 of 66 on 30 December. It found two faults
   that would have reached people; both are fixed (section 9). To click around
   yourself: `npm run local`, then http://localhost:5055.
 
@@ -233,13 +234,14 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 | | What | Why |
 |---|---|---|
 | 1 | Java and the Firebase tools | Done, 29 December |
-| 2 | Push, then `npm run deploy:rules` | The new app and the new rules belong together. Until both are out, the live site keeps its old rules, and email addresses stay readable |
+| 2 | Push, then `npm run deploy:rules` | First done 30 December. Needed again now: the live rules still refuse a price |
 | 3 | In Vercel: `MODERATOR_EMAILS`, and `CRON_SECRET` (any long random text) | Opens `/moderation` to you; guards the daily job |
 | 4 | Resend account, verify `thethirdspaceapp.com`, then `RESEND_API_KEY` in Vercel | No email is sent without it. The free plan sends 100 a day |
 | 5 | Google Cloud Console: restrict the Firebase web key to your domains | The real fix for the key warning you were emailed about |
 | 6 | Firebase Console: App Check, with a reCAPTCHA key for the site | Stops scripts flooding the app (B10). I add the code once the key exists |
 | 7 | Create the first 10 to 15 real activities | An empty feed is the worst first impression |
-| 8 | Check that your Vercel account has your real name and contact details | The legal notice leaves your name out, which the law allows only if the host knows who you are |
+| 8 | Stripe: one test payment on the live site, then activate the account and switch the three keys | Until then nobody can be charged for real |
+| 9 | Before real money: Vercel's paid plan, advice on holding ticket money, and an address and phone number for the legal notice | The free plan is for personal use only; the other two are legal questions |
 | | Listen to the 14 tracks | I checked their licences, not their sound. "Extinquish this Flame" may be spoken word |
 
 ## 7. Decisions — made 16 November 2026
@@ -257,12 +259,14 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 5. **Notifications outside the app are by email only for now** — no browser
    push (X2 declined). Reminders and the weekly nudge are emails; the in-app
    bell stays. Needs an email-sending account (section 6).
-6. **Launch with free activities only** (29 December). The payment code stays,
-   switched off. Reopening it takes `EXPO_PUBLIC_PAID_ACTIVITIES=true` and one
-   line in the rules, after advice on holding other people's money.
+6. **Paid activities stay** (30 December), after a day of being switched off.
+   Someone joins the list of a paid activity by paying, and not before.
 7. **Addresses and blocking** (29 December): the exact address is for people with
    a place, and blocking works both ways.
-8. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
+8. **The refunds list and the emails for messages and changed times** are
+   confirmed (30 December). The legal notice names Yassine Bendimerad as the
+   developer and publisher.
+9. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
    service (X7), native store builds (X8).
 
 ## 8. Done means
@@ -288,6 +292,19 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
   terms ask for it to be seen.
 - **A repeated payment message could return a removed person's place.** Payments
   now count once, and money that arrives too late is listed as owed.
+- **Paying, checked from end to end on 30 December**, on a stand-in for Stripe:
+  - No receipt would have been sent, though the app promised one.
+  - Slow ways to pay could have kept a place undecided for days. Cards only now,
+    with Apple Pay and Google Pay.
+  - The host was told someone was waiting for an answer when they only had to pay.
+  - Whoever was about to pay as the last place went was stuck. They go to the
+    front of the waitlist now, by when they first asked.
+  - Someone offered a freed place who never paid blocked everyone behind them.
+    The daily job now offers it to the next person too.
+  - Making a paid activity free left people stuck at paying.
+  - Changing the price changed what the host was shown as collected.
+  - Paying for a place that had just gone said "You're in". It says the money is
+    coming back.
 - **Switches and choices never told screen readers whether they were on.**
 - **`npm audit fix` breaks the build** by pulling in a different Expo. Don't run
   it here. It lists 52 findings: the four critical ones are build tools and a
@@ -296,6 +313,6 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 
 ## 10. Small things added in service of what you approved
 
-- The refunds list on the moderation page, because refunds are manual
+- The refunds list on the moderation page, because refunds are manual (approved)
 - Emails for a new message and for a changed time or place, because email is the
-  only way to reach someone outside the app
+  only way to reach someone outside the app (approved)

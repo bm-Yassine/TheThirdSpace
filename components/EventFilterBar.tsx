@@ -11,7 +11,6 @@ import {
   type EventFilters,
   type PriceBand,
 } from '../lib/eventFilters';
-import { PAID_ACTIVITIES } from '../lib/config';
 import { SORTS, type SortKey } from '../lib/eventSort';
 import { categoryByLabel } from '../lib/taxonomy';
 import type { Event } from '../lib/types';
@@ -105,7 +104,7 @@ export default function EventFilterBar({
         contentContainerStyle={styles.row}
       >
         <Icon name="sort" size={17} color={Color.text3} />
-        {SORTS.filter((option) => PAID_ACTIVITIES || option.key !== 'cheapest').map((option) => (
+        {SORTS.map((option) => (
           <Choice key={option.key} as="radio" label={option.label} selected={sort === option.key} onPress={() => onSort(option.key)} />
         ))}
       </ScrollView>
@@ -122,18 +121,16 @@ export default function EventFilterBar({
               />
             ))}
           </Group>
-          {PAID_ACTIVITIES && (
-            <Group label="Price">
-              {PRICES.map((option) => (
-                <Choice
-                  key={option.value}
-                  label={option.label}
-                  selected={filters.price === option.value}
-                  onPress={() => onFilters({ ...filters, price: option.value })}
-                />
-              ))}
-            </Group>
-          )}
+          <Group label="Price">
+            {PRICES.map((option) => (
+              <Choice
+                key={option.value}
+                label={option.label}
+                selected={filters.price === option.value}
+                onPress={() => onFilters({ ...filters, price: option.value })}
+              />
+            ))}
+          </Group>
           {types.length > 0 && (
             <Group label="Kind">
               {types.map((type) => (

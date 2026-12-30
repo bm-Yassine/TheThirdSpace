@@ -33,9 +33,17 @@ export default async function handler(request: VercelRequest, response: VercelRe
     }
 
     const payment = paymentFrom(session);
-    if (payment) await recordPayment(getAdminDb(), payment);
+    if (!payment) return response.status(200).json({ paid: true, goingBack: null });
+    const db = getAdminDb();
+    await recordPayment(db, payment);
 
-    return response.status(200).json({ paid: true, eventId: payment?.eventId });
+    // Paid, but for a place that had gone by then: say so, not "You're in".
+    const { status, refundReason } = (await db.collection('payments').doc(payment.id).get()).data() as any;
+    return response.status(200).json({
+      paid: true,
+      eventId: payment.eventId,
+      goingBack: status === 'completed' ? null : refundReason,
+    });
   } catch (error) {
     return sendError(response, error, 'confirm-checkout');
   }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { dataService } from '../Backend/firebase';
@@ -31,9 +31,24 @@ export default function PaymentScreen() {
     if (!user) return router.replace('/login');
     dataService
       .getEvent(eventId)
-      .then((found) => setEvent(found as Event | null))
+      .then((found) => {
+        // Made free since they were asked to pay.
+        if (found && !(Number((found as any).cost) > 0)) {
+          return router.replace({ pathname: '/activity_detail', params: { eventId } });
+        }
+        setEvent(found as Event | null);
+      })
       .finally(() => setLoading(false));
   }, [eventId, initializing, user]);
+
+  // Going back from Stripe can bring this page back exactly as it was left,
+  // with its button still busy.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const back = (shown: PageTransitionEvent) => shown.persisted && setPaying(false);
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
 
   const page = () => router.replace({ pathname: '/activity_detail', params: { eventId } });
 
@@ -53,6 +68,13 @@ export default function PaymentScreen() {
     } catch (error: any) {
       showAlert('Payment didn’t start', error?.message || 'You haven’t been charged. Try again.');
       setPaying(false);
+      // Turned away for a reason, such as the last place having gone. The
+      // activity's own page says where that leaves them.
+      if (error?.status >= 400 && error.status < 500) {
+        invalidateEventFeedCache();
+        await refresh();
+        page();
+      }
     }
   };
 

@@ -124,10 +124,10 @@ service cloud.firestore {
       // Discovery is public — browsing does not require an account.
       allow read: if true;
 
-      // Only free activities for now. To let hosts charge, allow a price here
-      // (a number, zero or more) and set EXPO_PUBLIC_PAID_ACTIVITIES in Vercel.
-      function isFree() {
-        return request.resource.data.get('cost', 0) == 0;
+      // Free, or at least the least a card can be charged (MIN_CHARGE).
+      function hasFairPrice() {
+        let cost = request.resource.data.get('cost', 0);
+        return cost is number && (cost == 0 || cost >= 0.5);
       }
 
       // A new activity starts empty and active, whatever the request says.
@@ -140,13 +140,13 @@ service cloud.firestore {
                     && request.resource.data.title is string
                     && request.resource.data.title.size() > 0
                     && request.resource.data.title.size() <= 120
-                    && isFree();
+                    && hasFairPrice();
 
       // The host edits what it is. Who is in, how many, and whether it is on
       // at all are the server's to change (api/_participation).
       allow update: if isSignedIn() && !isSuspended()
                     && resource.data.createdBy == request.auth.uid
-                    && isFree()
+                    && hasFairPrice()
                     && !changedKeys().hasAny(
                          ['id', 'createdBy', 'createdAt', 'attendees', 'pendingCount',
                           'waitlistCount', 'status', 'statusBefore', 'toldAbout',

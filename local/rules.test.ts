@@ -195,18 +195,18 @@ describe('a host', () => {
   it('cannot decide the numbers, or what the server decides', async () => {
     for (const change of [
       { attendees: 99 }, { pendingCount: 7 }, { waitlistCount: 5 }, { status: 'cancelled' }, { createdBy: uids.Gus },
-      { statusBefore: 'active' }, { toldAbout: '' }, { cost: 10 }, { cost: -5 }, { cost: 'free' },
+      { statusBefore: 'active' }, { toldAbout: '' }, { cost: 0.2 }, { cost: -5 }, { cost: 'free' },
     ]) await denied(updateDoc(at(`events/${dinner}`), change));
     await denied(deleteDoc(at(`events/${dinner}`)));
     await denied(updateDoc(at(`events/${dinner}/participants/${uids.Gus}`), { status: 'declined' }));
   });
 
-  it('cannot put one up in someone else’s name, already full, or priced', async () => {
+  it('cannot put one up in someone else’s name, already full, or at a price no card can pay', async () => {
     const event = (changes: object) => ({
       title: 'New', createdBy: uids.Vera, status: 'active', attendees: 0, pendingCount: 0, waitlistCount: 0, cost: 0, ...changes,
     });
     for (const change of [
-      { createdBy: uids.Gus }, { attendees: 40 }, { status: 'removed' }, { title: '' }, { title: 'x'.repeat(121) }, { cost: 5 },
+      { createdBy: uids.Gus }, { attendees: 40 }, { status: 'removed' }, { title: '' }, { title: 'x'.repeat(121) }, { cost: -5 }, { cost: 0.2 }, { cost: 'free' },
     ]) await denied(addDoc(collection(db, 'events'), event(change)));
   });
 

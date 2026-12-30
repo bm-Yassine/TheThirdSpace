@@ -62,7 +62,7 @@ export const describeNotification = (
     case 'payment_due':
       return {
         title: 'There’s a place for you',
-        body: `Pay ${context.price || 'for it'} to confirm your place at ${event}.`,
+        body: `Pay ${context.price || 'for it'} to confirm your place at ${event}. It isn’t held until you do.`,
       };
     case 'waitlist_promoted':
       return { title: 'A place opened up', body: `You’re off the waitlist for ${event}.` };

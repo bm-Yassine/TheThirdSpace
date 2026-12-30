@@ -17,7 +17,7 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 **Joining**
 - Instant, on approval, or a waitlist that moves by itself, all decided on the server
 - The exact address only once you have a place; everyone else sees the area
-- Stripe Checkout in euros, built and tested, switched off while activities are free
+- Paid activities through Stripe Checkout, in euros. Paying is what puts someone on the list; money owed back is listed for whoever moderates
 
 **Hosting**
 - Day, time, length, place, places, approval, tags
@@ -42,8 +42,8 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 
 ## Before launch
 
-1. Deploy the app together with its rules and indexes. Both are tested on a local Firebase; neither is live yet.
-2. Connect an email service.
+1. Connect an email service.
+2. Pay for one activity on the live site with Stripe's test card, then switch Stripe to live.
 3. Turn on App Check, so scripts cannot flood the app.
 4. Put real activities in it.
 5. Walk through it once more on the live site.
@@ -55,7 +55,7 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 - Learn the feed's weights from what people actually open and join. `lib/signals.ts` already records it
 - Load each screen's code only when it is opened
 - Recurring activities
-- Paid activities, with automatic refunds and payouts to hosts
+- Automatic refunds, and payouts to hosts through Stripe Connect
 
 ## Decided against, for now
 
@@ -67,7 +67,7 @@ and weekly streaks.
 ## Known limitations
 
 - **The privacy policy and terms have not been reviewed by a lawyer.** They describe what the app does; they are a starting point, not legal advice.
-- **Paid activities are switched off.** The platform would be holding ticket money, which needs professional advice first.
+- **Ticket money lands with the platform, not the host.** Refunds and payouts are done by hand. Holding money for others can need a licence, so real payments wait for professional advice, or for Stripe Connect.
 - **Blocking hides, it cannot erase.** Activities are public, so someone who is blocked can still see them signed out, with the area and not the address.
 - **The feed is fetched, then sorted on the device.** Fine at this size; it needs a server query once there are thousands of activities.
 - **The daily emails go out once a day**, so an activity added in the afternoon for the same evening gets no reminder.

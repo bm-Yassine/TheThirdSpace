@@ -17,7 +17,12 @@ import { Refusal, type Payment } from './_participation';
 export const getStripe = () => {
   const secretKey = process.env.STRIPE_SECRET_KEY;
   if (!secretKey) throw new Error('STRIPE_SECRET_KEY is not configured');
-  return new Stripe(secretKey);
+  // A stand-in on this machine (`npm run local`), only ever next to the local
+  // database. Vercel sets neither.
+  const local = process.env.FIRESTORE_EMULATOR_HOST && process.env.STRIPE_LOCAL_PORT;
+  return local
+    ? new Stripe(secretKey, { host: '127.0.0.1', port: local, protocol: 'http' })
+    : new Stripe(secretKey);
 };
 
 /** What we keep of a paid checkout, or null if it is not one of ours. */

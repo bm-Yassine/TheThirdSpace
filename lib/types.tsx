@@ -55,6 +55,8 @@ export type Attendee = {
   joinedAt?: any;
   updatedAt?: any;
   paymentStatus?: 'pending' | 'completed' | 'not_required' | 'refund_due' | 'refunded';
+  /** In euros, and what they were charged, whatever the price is now. */
+  paidAmount?: number;
 };
 
 export type Event = {

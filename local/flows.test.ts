@@ -4,13 +4,13 @@ import { after, before, describe, it } from 'node:test';
 
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getAuth } from 'firebase-admin/auth';
-import Stripe from 'stripe';
 
 import {
   API_PORT, PASSWORD, as, auth, authService, callApi, dataService, emailOf, getAdminDb, inHours,
   openConfirmationLink, plan, signUp, storage, uids, wipe,
 } from './client';
 import { startServer } from './server';
+import { payFor, sessions, startStripe, tellTheApp } from './stripe';
 
 /**
  * Every journey through the app, start to finish, as the people making it.
@@ -438,48 +438,145 @@ describe('blocking', () => {
 });
 
 describe('money', () => {
-  const paidFor = async (eventId: string, uid: string, id: string) => {
-    const payload = JSON.stringify({
-      id: `evt_${id}`, object: 'event', type: 'checkout.session.completed',
-      data: { object: { id, object: 'checkout.session', payment_status: 'paid', amount_total: 1200, currency: 'eur', payment_intent: 'pi_1', metadata: { eventId, uid } } },
-    });
-    const stripe = new Stripe('sk_test_local_only');
-    const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: 'whsec_local_only' });
-    return realFetch(`${SITE}/api/stripe-webhook`, { method: 'POST', body: payload, headers: { 'stripe-signature': signature } });
+  const WEBHOOK = `${SITE}/api/stripe-webhook`;
+  let stripe: Server;
+  before(async () => {
+    stripe = await startStripe(WEBHOOK);
+  });
+  after(() => stripe.close());
+
+  /** Presses Pay in the app. Answers with Stripe's own page. */
+  const checkout = async (eventId: string) => {
+    const { url, sessionId } = await callApi('/create-checkout-session', { eventId, returnUrl: 'http://localhost:5055' });
+    return { url: url as string, session: sessions.get(sessionId)! };
   };
+  const listed = async (eventId: string) =>
+    (await dataService.getEventParticipants(eventId, 'confirmed')).map((person) => person.name);
+  const addressOf = async (eventId: string) => (await dataService.getPlace(eventId))?.address ?? null;
 
-  it('gives the place when Stripe says it was paid, counts it once, and owes it back when called off', async () => {
-    // Straight into the database: the rules let nobody charge for now.
-    const made = await getAdminDb().collection('events').add({
-      ...JSON.parse(JSON.stringify(plan('Tasting', { cost: 12, place: null, organizer: { uid: uids.Hana, name: 'Hana' } }))),
-      createdBy: uids.Hana, status: 'active', attendees: 0, pendingCount: 0, waitlistCount: 0, endsAt: inHours(50),
-    });
-    await as('Dov');
-    assert.deepEqual(await dataService.joinEvent(made.id), { status: 'pending', reason: 'payment' });
-    assert.equal((await paidFor(made.id, uids.Dov, 'cs_test_1')).status, 200);
-    assert.equal((await paidFor(made.id, uids.Dov, 'cs_test_1')).status, 200);
-    assert.equal((await dataService.getUserCommitment(made.id))?.status, 'confirmed');
-    assert.equal((await counts(made.id)).in, 1);
-
+  it('puts nobody on the list before they have paid, then all the way in', async () => {
     await as('Hana');
-    await dataService.cancelEvent(made.id);
+    const tasting = await dataService.createEvent(plan('Tasting', { cost: 12.5 }));
+    await as('Dov');
+    assert.deepEqual(await dataService.joinEvent(tasting), { status: 'pending', reason: 'payment' });
+    assert.deepEqual(await listed(tasting), []);
+    assert.deepEqual(await counts(tasting), { in: 0, asked: 0, waiting: 0 });
+    assert.equal(await addressOf(tasting), null);
+
+    const { url, session } = await checkout(tasting);
+    assert.deepEqual([session.amount_total, session.currency, session.name], [1250, 'eur', 'Tasting']);
+    assert.deepEqual([session.customer_email, session.receiptEmail], [emailOf('Dov'), emailOf('Dov')]);
+    assert.match(await (await realFetch(url)).text(), /12\.50/);
+    // Opening Stripe's page is not paying.
+    assert.deepEqual(await callApi('/confirm-checkout', { sessionId: session.id }), { paid: false, status: 'unpaid' });
+    assert.deepEqual(await listed(tasting), []);
+
+    const back = (await realFetch(url, { method: 'POST', redirect: 'manual' })).headers.get('location')!;
+    assert.equal(back, `http://localhost:5055/activity_detail?eventId=${tasting}&payment=success&session_id=${session.id}`);
+    // The page asks too, a second time as it were, and it still counts once.
+    assert.equal((await callApi('/confirm-checkout', { sessionId: session.id })).paid, true);
+    assert.deepEqual(await listed(tasting), ['Dov']);
+    assert.deepEqual(await counts(tasting), { in: 1, asked: 0, waiting: 0 });
+    assert.match((await addressOf(tasting))!, /Crespin du Gast/);
+    assert.equal((await dataService.getEventParticipants(tasting))[0].paidAmount, 12.5);
+    await refused(checkout(tasting), /already paid/);
+
+    // Called off: owed back, and shown to whoever moderates until it is done.
+    await as('Hana');
+    await dataService.cancelEvent(tasting);
     await as('Mod');
     const { refunds } = await dataService.moderate('list');
-    assert.deepEqual(refunds.map(({ amount, who }) => ({ amount, who })), [{ amount: 12, who: 'Dov' }]);
-    assert.equal((await dataService.moderate('refunded', 'cs_test_1')).refunds.length, 0);
+    assert.deepEqual(refunds.map(({ amount, who, stripeUrl }) => ({ amount, who, stripeUrl })), [
+      { amount: 12.5, who: 'Dov', stripeUrl: `https://dashboard.stripe.com/test/payments/pi_${session.id}` },
+    ]);
+    assert.equal((await dataService.moderate('refunded', session.id)).refunds.length, 0);
   });
 
-  it('is not asked for while only free activities are open', async () => {
-    await as('Ali');
-    await refused(dataService.createEvent(plan('Priced', { cost: 12 })), /permission/i);
-    const mine = await dataService.createEvent(plan('Free at first'));
-    await refused(dataService.updateEvent(mine, { cost: 12 }), /permission/i);
-    await refused(callApi('/create-checkout-session', { eventId: mine }), /Nothing can be paid for/);
+  it('lets them in when Stripe’s message is lost, or arrives twice', async () => {
+    await as('Hana');
+    const lost = await dataService.createEvent(plan('Lost', { cost: 5 }));
+    const twice = await dataService.createEvent(plan('Twice', { cost: 5 }));
+    await as('Dov');
+    const first = (await checkout(lost)).session;
+    await payFor(first.id, WEBHOOK, { quietly: true });
+    assert.deepEqual(await listed(lost), []);
+    await callApi('/confirm-checkout', { sessionId: first.id });
+    assert.deepEqual(await listed(lost), ['Dov']);
+
+    const second = (await checkout(twice)).session;
+    await payFor(second.id, WEBHOOK);
+    assert.equal((await tellTheApp(second, WEBHOOK)).status, 200);
+    assert.deepEqual(await counts(twice), { in: 1, asked: 0, waiting: 0 });
   });
 
-  it('ignores a message Stripe did not sign', async () => {
-    const answer = await realFetch(`${SITE}/api/stripe-webhook`, { method: 'POST', body: '{}', headers: { 'stripe-signature': 't=1,v1=no' } });
+  it('gives nobody a place with someone else’s payment, or with a message Stripe did not sign', async () => {
+    await as('Hana');
+    const dear = await dataService.createEvent(plan('Dear', { cost: 90 }));
+    await as('Dov');
+    const { session } = await checkout(dear);
+    await as('Cleo');
+    await refused(callApi('/confirm-checkout', { sessionId: session.id }), /another user/);
+    const forged = JSON.stringify({ type: 'checkout.session.completed', data: { object: { ...session, payment_status: 'paid' } } });
+    const answer = await realFetch(WEBHOOK, { method: 'POST', body: forged, headers: { 'stripe-signature': 't=1,v1=no' } });
     assert.equal(answer.status, 400);
+    assert.deepEqual(await listed(dear), []);
+  });
+
+  it('sends the last person back to the waitlist unharmed, and passes on a place nobody pays for', async () => {
+    await as('Hana');
+    const small = await dataService.createEvent(plan('Small', { cost: 8, maxAttendees: 1 }));
+    await as('Dov');
+    await dataService.joinEvent(small);
+    await as('Cleo');
+    await payFor((await checkout(small)).session.id, WEBHOOK);
+    await as('Ali');
+    await dataService.joinEvent(small);
+    await as('Dov');
+    await refused(checkout(small), /haven’t been charged, and you’re on the waitlist/);
+    assert.deepEqual(await counts(small), { in: 1, asked: 0, waiting: 2 });
+
+    await as('Cleo');
+    await dataService.leaveEvent(small);
+    // Dov asked first, so Dov is offered it, and does nothing.
+    assert.equal((await dataService.getUserCommitment(small)) ?? null, null);
+    assert.ok((await notices('Dov')).includes('payment_due'));
+    assert.deepEqual(await counts(small), { in: 0, asked: 0, waiting: 1 });
+    await realFetch(`${SITE}/api/daily`, { headers: { Authorization: 'Bearer local-only' } });
+    assert.ok((await notices('Ali')).includes('payment_due'));
+    await as('Ali');
+    await payFor((await checkout(small)).session.id, WEBHOOK);
+    assert.deepEqual(await listed(small), ['Ali']);
+  });
+
+  it('says so when money arrives for a place that has gone, and owes it back', async () => {
+    await as('Hana');
+    const full = await dataService.createEvent(plan('Turned away', { cost: 9 }));
+    await as('Dov');
+    const { session } = await checkout(full);
+    await as('Hana');
+    await dataService.declineParticipant(full, uids.Dov);
+    await as('Dov');
+    await payFor(session.id, WEBHOOK, { quietly: true });
+    assert.deepEqual(await callApi('/confirm-checkout', { sessionId: session.id }), { paid: true, eventId: full, goingBack: 'removed' });
+    assert.deepEqual(await listed(full), []);
+    await as('Mod');
+    assert.deepEqual((await dataService.moderate('list')).refunds.map(({ amount }) => amount), [9]);
+    await dataService.moderate('refunded', session.id);
+  });
+
+  it('keeps the host out of the price of a place already paid for, and settles one made free', async () => {
+    await as('Hana');
+    const shifting = await dataService.createEvent(plan('Shifting', { cost: 10 }));
+    await as('Dov');
+    await payFor((await checkout(shifting)).session.id, WEBHOOK);
+    await as('Cleo');
+    await dataService.joinEvent(shifting);
+    await as('Hana');
+    await dataService.updateEvent(shifting, { cost: 0 });
+    await as('Cleo');
+    assert.equal((await dataService.joinEvent(shifting)).status, 'confirmed');
+    const people = await dataService.getEventParticipants(shifting, 'confirmed');
+    assert.deepEqual(people.map(({ name, paidAmount }) => [name, paidAmount]), [['Dov', 10], ['Cleo', undefined]]);
   });
 });
 

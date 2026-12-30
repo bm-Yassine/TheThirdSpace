@@ -1,6 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
-import { PAID_ACTIVITIES } from '../lib/config';
 import { CURRENCY, toMinorUnits } from '../lib/money';
 import { trustedOrigin } from '../lib/trustedOrigin';
 import { getAdminDb, getStripe, requireUser, sendError } from './_lib';
@@ -25,7 +24,6 @@ export default async function handler(request: VercelRequest, response: VercelRe
     if (!eventId || typeof eventId !== 'string' || eventId.includes('/')) {
       throw new Refusal('Which activity?');
     }
-    if (!PAID_ACTIVITIES) throw new Refusal('Nothing can be paid for here yet.', 409);
 
     const db = getAdminDb();
     // Harmless if they have already asked; it is what holds their row for the
@@ -41,7 +39,12 @@ export default async function handler(request: VercelRequest, response: VercelRe
 
     const session = await getStripe().checkout.sessions.create({
       mode: 'payment',
+      // Cards, with Apple Pay and Google Pay. Some other ways to pay take days
+      // to arrive, and a place cannot wait that long.
+      payment_method_types: ['card'],
       customer_email: person.email,
+      // Named here, or no receipt goes out unless the account is set to send them.
+      payment_intent_data: { receipt_email: person.email },
       line_items: [
         {
           quantity: 1,

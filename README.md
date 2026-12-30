@@ -17,7 +17,7 @@
 | **Discover** | One activity fills the screen and swaps every six seconds, song included. Ordered by interests, weather, personality, distance and familiar faces, and it says why. Also as cards to search, filter and sort, and on a map. No account needed. |
 | **Create** | Day, time, length, place and tags. A photo, a video or a library cover, and a song with the six seconds chosen by ear. |
 | **Join** | Instantly, on approval, or from a waitlist that moves by itself. The exact address comes with your place. |
-| **Pay** | Stripe Checkout in euros, with the price read server-side so it can't be tampered with. Built, and switched off while activities are free. |
+| **Pay** | Stripe Checkout in euros, with the price read server-side so it can't be tampered with. Nobody is on the list until they have paid. |
 | **Host** | Approve or decline, edit, call off, message people. Everyone affected is told. |
 | **Chat** | Realtime one-to-one messaging, with unread dots. |
 | **Rate** | Afterwards, hosts and guests say what stood out about each other. |

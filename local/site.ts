@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { PASSWORD, as, auth, dataService, emailOf, getAdminDb, inHours, plan, signUp, wipe } from './client';
 import { startServer } from './server';
+import { startStripe } from './stripe';
 
 const PORT = 5055;
 const API = 5056;
@@ -33,6 +34,11 @@ const seed = async () => {
     description: 'At my place. I cook, you talk.', imageUrl: cover('photo-1551183053-bf91a1d81141'),
     place: area('Nora’s flat', '8 Rue Oberkampf', 'Quartier Saint-Ambroise, 75011 Paris', 48.8648, 2.3786),
   }));
+  await dataService.createEvent(plan('Natural wine, five glasses', {
+    organizer: by, cost: 12, maxAttendees: 2, startsAt: inHours(74), tags: ['Wine', 'Tasting'],
+    description: 'Five bottles, one table. The price covers the wine.', imageUrl: cover('photo-1510812431401-41d2bd2722f3'),
+    place: area('La Cave', '20 Rue de la Roquette', 'Quartier de la Roquette, 75011 Paris', 48.8541, 2.3722),
+  }));
   const walk = await dataService.createEvent(plan('Photography walk', {
     organizer: by, outdoors: true, startsAt: inHours(30), type: 'Arts & Culture', tags: ['Photography', 'Walking'],
     description: 'Phones welcome.', imageUrl: cover('photo-1452587925148-ce544e77e70d'),
@@ -53,6 +59,7 @@ const seed = async () => {
   await seed();
   api.close();
   await startServer(PORT, join(__dirname, '..', '.local', 'site'));
+  await startStripe(`http://127.0.0.1:${PORT}/api/stripe-webhook`);
   console.log(`\nReady: http://localhost:${PORT}\nSign in as ${emailOf('Sam')} (or nora, theo) with the password in local/client.ts: ${PASSWORD}`);
   console.log('Links from confirmation emails are printed here. Stop with Ctrl-C.\n');
 

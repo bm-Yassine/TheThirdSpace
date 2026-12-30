@@ -351,7 +351,9 @@ export const callApi = async (path: string, body: unknown): Promise<any> => {
 
   const answer = await response.json().catch(() => null);
   // The server's own wording: it only sends messages meant to be read.
-  if (!response.ok) throw new Error(answer?.error || 'Something went wrong. Try again.');
+  if (!response.ok) {
+    throw Object.assign(new Error(answer?.error || 'Something went wrong. Try again.'), { status: response.status });
+  }
   return answer;
 };
 

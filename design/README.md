@@ -59,7 +59,7 @@
 </tr>
 <tr>
 <td align="center"><b>Event detail</b><br><sub>State-aware call to action</sub></td>
-<td align="center"><b>Checkout</b><br><sub>Stripe, in euros. Built, off while activities are free</sub></td>
+<td align="center"><b>Checkout</b><br><sub>Stripe, in euros. Paying confirms the place</sub></td>
 <td align="center"><b>Manage attendees</b><br><sub>Approvals, payment, waitlist</sub></td>
 </tr>
 </table>

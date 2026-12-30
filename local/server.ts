@@ -79,6 +79,7 @@ export const pretendSecrets = () => {
     MODERATOR_EMAILS: 'mod@example.test',
     STRIPE_SECRET_KEY: 'sk_test_local_only',
     STRIPE_WEBHOOK_SECRET: 'whsec_local_only',
+    STRIPE_LOCAL_PORT: '5057',
     EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET: `${process.env.GCLOUD_PROJECT}.appspot.com`,
   });
 };

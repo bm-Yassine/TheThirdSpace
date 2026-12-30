@@ -5,6 +5,7 @@ import { whenAndWhere } from '../lib/eventPreview';
 import { formatPrice } from '../lib/money';
 import { fullPlace, type ExactPlace } from '../lib/place';
 import {
+  countedStatus,
   counterChanges,
   decideApprovalOutcome,
   decideJoinOutcome,
@@ -56,9 +57,14 @@ const refs = (db: Firestore, eventId: string, uid: string) => {
   };
 };
 
-const counters = (from: AttendeeStatus | null, to: AttendeeStatus | null) =>
+type Row = { status?: unknown; reason?: unknown } | null | undefined;
+
+const counters = (from: Row, to: Row) =>
   Object.fromEntries(
-    Object.entries(counterChanges(from, to)).map(([field, by]) => [field, FieldValue.increment(by)])
+    Object.entries(counterChanges(countedStatus(from), countedStatus(to))).map(([field, by]) => [
+      field,
+      FieldValue.increment(by),
+    ])
   );
 
 const costOf = (event: any) => Number(event.cost || 0);
@@ -109,9 +115,12 @@ export const join = async (db: Firestore, eventId: string, uid: string): Promise
     const existing = row.exists ? (row.data() as any) : null;
     const previous = existing ? normalizeStatus(existing.status) : null;
 
+    // They were about to pay when the host made it free: the place is theirs.
+    const freeNow = previous === 'pending' && existing.reason === 'payment' && costOf(event) <= 0;
+
     // Asking twice changes nothing. Being turned down does not stop someone
     // asking again.
-    if (existing && previous !== 'declined') {
+    if (existing && previous !== 'declined' && !freeNow) {
       return { event, isNew: false, outcome: { status: previous!, reason: existing.reason || 'direct' } as Outcome };
     }
 
@@ -119,7 +128,8 @@ export const join = async (db: Firestore, eventId: string, uid: string): Promise
       confirmedCount: Number(event.attendees || 0),
       maxAttendees: Number(event.maxAttendees || 0),
       cost: costOf(event),
-      requiresApproval: !!event.requiresApproval,
+      // Whoever was asked to pay had already been let in.
+      requiresApproval: !!event.requiresApproval && !freeNow,
       paymentCompleted: hasPaid(existing),
     });
     const paymentStatus =
@@ -133,7 +143,7 @@ export const join = async (db: Firestore, eventId: string, uid: string): Promise
       photoURL: person.photoURL || null,
       ...outcome,
       paymentStatus,
-      joinedAt: now,
+      joinedAt: freeNow ? existing.joinedAt : now,
       updatedAt: now,
     });
     transaction.set(at.commitment, {
@@ -146,7 +156,7 @@ export const join = async (db: Firestore, eventId: string, uid: string): Promise
       committedAt: now,
       updatedAt: now,
     });
-    transaction.update(at.event, { ...counters(previous, outcome.status), updatedAt: now });
+    transaction.update(at.event, { ...counters(existing, outcome), updatedAt: now });
     return { event, isNew: true, outcome, name: person.displayName };
   });
 
@@ -173,7 +183,7 @@ export const leave = async (db: Firestore, eventId: string, uid: string): Promis
     const previous = normalizeStatus((row.data() as any).status);
     transaction.delete(at.participant);
     if (event.exists) {
-      transaction.update(at.event, { ...counters(previous, null), updatedAt: new Date() });
+      transaction.update(at.event, { ...counters(row.data(), null), updatedAt: new Date() });
     }
     return previous === 'confirmed';
   });
@@ -225,7 +235,7 @@ export const decide = async (
     const change = { ...outcome, ...(owed ? { paymentStatus: 'refund_due' } : {}), updatedAt: now };
     transaction.update(at.participant, change);
     transaction.set(at.commitment, change, { merge: true });
-    transaction.update(at.event, { ...counters(previous, outcome.status), updatedAt: now });
+    transaction.update(at.event, { ...counters(person, outcome), updatedAt: now });
     return { event, outcome, changed: true, freedAPlace: previous === 'confirmed', owed };
   });
 
@@ -245,7 +255,8 @@ export const decide = async (
 
 /**
  * Moves up to `count` people off the waitlist, longest wait first.
- * Called when a place frees up, or when the host makes more of them.
+ * Called when a place frees up, when the host makes more of them, and each
+ * morning for places the last person offered one has not paid for.
  */
 export const promote = async (db: Firestore, eventId: string, count: number): Promise<string[]> => {
   const eventRef = db.collection('events').doc(eventId);
@@ -275,7 +286,7 @@ export const promote = async (db: Firestore, eventId: string, count: number): Pr
       });
       transaction.update(at.participant, { ...outcome, updatedAt: now });
       transaction.set(at.commitment, { ...outcome, updatedAt: now }, { merge: true });
-      for (const [field, by] of Object.entries(counterChanges('waitlisted', outcome.status))) {
+      for (const [field, by] of Object.entries(counterChanges('waitlisted', countedStatus(outcome)))) {
         change[field] = (change[field] || 0) + by;
       }
       return { uid, outcome, event };
@@ -313,6 +324,25 @@ export const refill = async (db: Firestore, eventId: string, hostUid: string): P
 };
 
 /**
+ * Someone about to pay as the last place went. They go on the waitlist, as
+ * though they had been there since they first asked.
+ */
+const backInLine = async (db: Firestore, eventId: string, uid: string): Promise<void> => {
+  const at = refs(db, eventId, uid);
+  await db.runTransaction(async (transaction) => {
+    const [event, row] = await Promise.all([transaction.get(at.event), transaction.get(at.participant)]);
+    const person = row.data() as any;
+    if (!event.exists || person?.status !== 'pending' || person.reason !== 'payment') return;
+    if (placesLeft(event.data()) > 0) return;
+
+    const change = { status: 'waitlisted', reason: 'waitlist', updatedAt: new Date() };
+    transaction.update(at.participant, change);
+    transaction.set(at.commitment, change, { merge: true });
+    transaction.update(at.event, counters(person, change));
+  });
+};
+
+/**
  * Whether someone may go to checkout now. Asked before any money moves, so a
  * full or cancelled activity turns people away rather than charging them.
  */
@@ -334,7 +364,8 @@ export const readyToPay = async (db: Firestore, eventId: string, uid: string): P
     throw new Refusal('There isn’t a place waiting for your payment.', 409);
   }
   if (placesLeft(event) <= 0) {
-    throw new Refusal('The last place just went. You haven’t been charged.', 409);
+    await backInLine(db, eventId, uid);
+    throw new Refusal('The last place just went. You haven’t been charged, and you’re on the waitlist now.', 409);
   }
   return event;
 };
@@ -443,6 +474,8 @@ export const recordPayment = async (db: Firestore, payment: Payment): Promise<vo
           ? {}
           : { uid: payerUid, name: person.displayName || 'User', photoURL: person.photoURL || null, joinedAt: now }),
         ...settled,
+        // The host may change the price later; this is what this person paid.
+        paidAmount: payment.amount,
       },
       { merge: true }
     );
@@ -459,7 +492,7 @@ export const recordPayment = async (db: Firestore, payment: Payment): Promise<vo
       { merge: true }
     );
     transaction.update(at.event, {
-      ...counters(existing ? normalizeStatus(existing.status) : null, 'confirmed'),
+      ...counters(existing, settled),
       updatedAt: now,
     });
   });
@@ -485,7 +518,7 @@ export const markRefunded = async (db: Firestore, paymentId: string): Promise<vo
       payment.refundReason === 'cancelled' && hasPaid(person) && (event.data() as any).status !== 'active'
     ) {
       transaction.update(at.participant, { ...change, status: 'declined', reason: 'direct' });
-      transaction.update(at.event, counters(normalizeStatus(person.status), 'declined'));
+      transaction.update(at.event, counters(person, { status: 'declined' }));
     }
   });
 };

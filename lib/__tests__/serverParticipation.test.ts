@@ -39,7 +39,8 @@ const world = (event: Record<string, any> = {}, extra: Record<string, any> = {})
     /** The counters must always equal what is really in the list. */
     checkCounters: () => {
       const rows = db.list('events/e/participants/');
-      const count = (status: string) => rows.filter((row) => row.status === status).length;
+      // Someone who only has to pay is in none of them.
+      const count = (status: string) => rows.filter((row) => row.status === status && !(status === 'pending' && row.reason === 'payment')).length;
       assert.deepEqual(
         [event_().attendees, event_().pendingCount, event_().waitlistCount],
         [count('confirmed'), count('pending'), count('waitlisted')]
@@ -257,6 +258,49 @@ describe('paying', () => {
     assert.equal(w.row('ana')!.name, 'ana');
     assert.equal(w.mirror('ana')!.status, 'confirmed');
     w.checkCounters();
+  });
+});
+
+describe('waiting to pay', () => {
+  it('is nothing for the host to answer, and not a place', async () => {
+    const w = world({ cost: 20 });
+    await join(w.db, 'e', 'ana');
+    assert.deepEqual(w.counts(), [0, 0, 0]);
+    await leave(w.db, 'e', 'ana');
+    assert.deepEqual(w.counts(), [0, 0, 0]);
+  });
+
+  it('becomes the waitlist when the last place goes first, ahead of whoever asked later', async () => {
+    const w = world({ cost: 20, maxAttendees: 1 });
+    await join(w.db, 'e', 'ana');
+    await join(w.db, 'e', 'ben');
+    await pay(w.db, 'ben');
+    await join(w.db, 'e', 'cleo');
+    await refuses(readyToPay(w.db, 'e', 'ana'), 409, /on the waitlist now/);
+    assert.deepEqual([w.row('ana')!.status, w.mirror('ana')!.status], ['waitlisted', 'waitlisted']);
+    w.checkCounters();
+
+    await leave(w.db, 'e', 'ben');
+    assert.deepEqual([w.row('ana')!.reason, w.row('cleo')!.status], ['payment', 'waitlisted']);
+    w.checkCounters();
+  });
+
+  it('turns into a place when the host makes it free', async () => {
+    const w = world({ cost: 20, maxAttendees: 1, requiresApproval: true });
+    await join(w.db, 'e', 'ana');
+    await decide(w.db, 'e', 'host', 'ana', 'approve');
+    await w.db.collection('events').doc('e').update({ cost: 0 });
+    assert.equal((await join(w.db, 'e', 'ana')).status, 'confirmed');
+    assert.equal(w.row('ana')!.paymentStatus, 'not_required');
+    w.checkCounters();
+  });
+
+  it('writes down what each person paid, whatever the price is later', async () => {
+    const w = world({ cost: 20 });
+    await join(w.db, 'e', 'ana');
+    await pay(w.db, 'ana');
+    await w.db.collection('events').doc('e').update({ cost: 35 });
+    assert.equal(w.row('ana')!.paidAmount, 20);
   });
 });
 

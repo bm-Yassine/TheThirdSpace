@@ -132,11 +132,13 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
       const place = placeAt(event.id);
       if (place?.status === 'confirmed') return 'in';
       if (place?.status === 'waitlisted') return 'waiting';
-      if (place) return place.reason === 'payment' ? 'pay' : 'asked';
+      // Asked to pay, and it has been made free since: joining settles it.
+      const freeNow = place?.reason === 'payment' && !(Number(event.cost) > 0);
+      if (place && !freeNow) return place.reason === 'payment' ? 'pay' : 'asked';
 
       const capacity = Number(event.maxAttendees || 0);
       if (capacity > 0 && Number(event.attendees || 0) >= capacity) return 'full';
-      return event.requiresApproval ? 'ask' : 'open';
+      return event.requiresApproval && !freeNow ? 'ask' : 'open';
     },
     [user, placeAt]
   );

@@ -8,7 +8,7 @@ import type { Event } from '../lib/types';
 import { SITE, unsubscribeUrl, type Email } from './_email';
 import { blockedBy } from './_blocking';
 import { notify } from './_notify';
-import { withAddress } from './_participation';
+import { promote, withAddress } from './_participation';
 
 /** What goes out each morning. See ./daily for when, and who may set it off. */
 
@@ -62,6 +62,20 @@ export const remind = async (db: Firestore, now: Date, outbox: Email[]): Promise
     told += people.size;
   }
   return told;
+};
+
+/**
+ * Places that opened up and were not taken, offered to whoever is next in line.
+ * Someone offered a place they have to pay for may never do it, and without
+ * this nobody behind them would hear of it.
+ */
+export const passOn = async (db: Firestore, now: Date): Promise<number> => {
+  const events = await eventsBetween(db, now, new Date(now.getTime() + 400 * DAY));
+  let offered = 0;
+  for (const event of events.filter(({ waitlistCount }) => Number(waitlistCount) > 0)) {
+    offered += (await promote(db, String(event.id), Infinity)).length;
+  }
+  return offered;
 };
 
 /** "How was it?", the morning after, to anyone who has not said. */

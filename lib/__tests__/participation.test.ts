@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  countedStatus,
   counterChanges,
   decideJoinOutcome,
   decidePromotionOutcome,
@@ -82,6 +83,15 @@ describe('counterChanges', () => {
         );
       });
     });
+  });
+});
+
+describe('countedStatus', () => {
+  it('leaves out whoever only has to pay', () => {
+    assert.equal(countedStatus({ status: 'pending', reason: 'payment' }), null);
+    assert.equal(countedStatus({ status: 'pending', reason: 'approval' }), 'pending');
+    assert.equal(countedStatus({ status: 'approved' }), 'confirmed');
+    assert.equal(countedStatus(null), null);
   });
 });
 

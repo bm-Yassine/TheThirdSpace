@@ -32,6 +32,18 @@ export const normalizeStatus = (value: unknown): AttendeeStatus => {
 };
 
 /**
+ * What a row counts as. Someone with only their payment left counts as nothing:
+ * they have no place yet, and there is nothing for the host to answer.
+ */
+export const countedStatus = (
+  row: { status?: unknown; reason?: unknown } | null | undefined
+): AttendeeStatus | null => {
+  if (!row) return null;
+  const status = normalizeStatus(row.status);
+  return status === 'pending' && row.reason === 'payment' ? null : status;
+};
+
+/**
  * Counter changes for a status transition, as plain numbers.
  * `from === null` is a first join; `to === null` is a removal.
  * `declined` deliberately feeds no counter.

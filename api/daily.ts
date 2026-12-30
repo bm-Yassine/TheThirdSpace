@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
-import { askForRatings, moderatorNote, remind, weeklyPicks } from './_daily';
+import { askForRatings, moderatorNote, passOn, remind, weeklyPicks } from './_daily';
 import { addressOf, emailIsSetUp, sendEmails, type Email } from './_email';
 import { getAdminDb, moderators } from './_lib';
 
@@ -39,6 +39,8 @@ export default async function handler(request: VercelRequest, response: VercelRe
     return found.length;
   };
 
+  // First, so that whoever gets a place today is reminded of it too.
+  await part('places', () => passOn(db, now));
   await part('reminders', () => remind(db, now, outbox));
   await part('ratings', () => askForRatings(db, now, outbox));
   await part('moderation', () => collect(moderatorNote(db, moderators())));

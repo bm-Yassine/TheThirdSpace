@@ -74,10 +74,13 @@ export default function ActivityScreen() {
     if (!user || payment !== 'success' || !sessionId) return;
     setSettling(true);
     confirmCheckout(sessionId)
-      .then(async ({ paid }) => {
+      .then(async ({ paid, goingBack }) => {
         invalidateEventFeedCache();
         await Promise.all([load(), refresh()]);
-        if (paid) showAlert('You’re in', 'Payment received. A receipt is in your email.');
+        if (!paid) return showAlert('Not paid yet', 'You haven’t been charged, and your place isn’t confirmed. You can pay from here whenever you’re ready.');
+        if (goingBack === 'twice') return showAlert('You’d already paid', 'You have your place, and this second payment goes back to you.');
+        if (goingBack) return showAlert('You’re not in this time', 'The place was gone by the time you paid. You’ll get back everything you paid.');
+        showAlert('You’re in', 'Payment received. Your receipt comes by email.');
       })
       .catch(() => showAlert('Still checking', 'Your payment is being confirmed. This page will catch up in a minute.'))
       .finally(() => {

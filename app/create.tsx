@@ -27,7 +27,7 @@ import { Color, Night, Radius, Type } from '../constants/design';
 import { showAlert } from '../lib/alert';
 import { useAuth } from '../lib/auth';
 import { ensureConfirmedEmail } from '../lib/confirmEmail';
-import { DEFAULT_MAP_CENTER, DEMO_MODE, PAID_ACTIVITIES } from '../lib/config';
+import { DEFAULT_MAP_CENTER, DEMO_MODE } from '../lib/config';
 import { COVERS, coverUrl, findCover, suggestCover, type CoverCategory } from '../lib/coverLibrary';
 import { loadEventDefaults, saveEventDefaults } from '../lib/eventDefaults';
 import { invalidateEventFeedCache } from '../lib/eventFeed';
@@ -494,23 +494,21 @@ export default function CreateScreen() {
               error={problems.places}
             />
           </View>
-          {PAID_ACTIVITIES && (
-            <View style={{ flex: 1 }}>
-              <Field
-                label="Price each, in euros"
-                value={draft.price}
-                onChangeText={(price) => set({ price })}
-                placeholder="Free"
-                keyboardType="decimal-pad"
-                maxLength={8}
-                error={problems.price}
-              />
-            </View>
-          )}
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Price each, in euros"
+              value={draft.price}
+              onChangeText={(price) => set({ price })}
+              placeholder="Free"
+              keyboardType="decimal-pad"
+              maxLength={8}
+              error={problems.price}
+            />
+          </View>
         </View>
         {!!draft.price.trim() && !problems.price && (
           <Text style={[Type.small, { color: Color.text2 }]}>
-            People pay by card once they have a place. The Third Space collects it and passes it on to you.
+            People pay by card to get their place. The Third Space collects it and passes it on to you.
           </Text>
         )}
         <Row

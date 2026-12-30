@@ -7,7 +7,7 @@ import {
 import { demoModerate } from './demoModeration';
 import { hasEventEnded } from './eventTime';
 import type { ModerationAction, ModerationQueue } from './moderation';
-import { counterChanges, decideApprovalOutcome, decideJoinOutcome } from './participation';
+import { countedStatus, counterChanges, decideApprovalOutcome, decideJoinOutcome } from './participation';
 import { publicPlace } from './place';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from './types';
 import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } from '../Backend/firebase';
@@ -24,8 +24,10 @@ import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } fr
 const delay = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(value), ms));
 
-const applyCounters = (event: any, from: AttendeeStatus | null, to: AttendeeStatus | null) => {
-  Object.entries(counterChanges(from, to)).forEach(([field, amount]) => {
+type Row = Parameters<typeof countedStatus>[0];
+
+const applyCounters = (event: any, from: Row, to: Row) => {
+  Object.entries(counterChanges(countedStatus(from), countedStatus(to))).forEach(([field, amount]) => {
     event[field] = Math.max((Number(event[field]) || 0) + amount, 0);
   });
 };
@@ -189,7 +191,7 @@ export const demoService = {
       paymentStatus: cost > 0 ? ('pending' as const) : ('not_required' as const),
     };
 
-    applyCounters(event, null, outcome.status);
+    applyCounters(event, null, outcome);
     participantsFor(id).push({
       uid: DEMO_UID,
       name: demoState.profile.displayName,
@@ -209,7 +211,7 @@ export const demoService = {
     const id = String(eventId);
     const commitment = demoState.commitments.get(id);
     const event = demoState.events.get(id);
-    if (event && commitment) applyCounters(event, commitment.status, null);
+    if (event && commitment) applyCounters(event, commitment, null);
     demoState.commitments.delete(id);
     demoState.participants.set(id, participantsFor(id).filter((p) => p.uid !== DEMO_UID));
     return delay(undefined);
@@ -263,7 +265,7 @@ export const demoService = {
             cost: Number(event.cost || 0),
             paymentCompleted: participant.paymentStatus === 'completed',
           });
-    applyCounters(event, participant.status, outcome.status);
+    applyCounters(event, participant, outcome);
     Object.assign(participant, outcome);
     return delay(outcome);
   },
@@ -282,9 +284,9 @@ export const demoService = {
     const commitment = demoState.commitments.get(String(eventId));
     const row = participantsFor(String(eventId)).find((p) => p.uid === DEMO_UID);
     if (!event || !commitment) throw new Error('There isn’t a place waiting for your payment.');
-    applyCounters(event, commitment.status, 'confirmed');
+    applyCounters(event, commitment, { status: 'confirmed' });
     for (const target of [commitment, row]) {
-      if (target) Object.assign(target, { status: 'confirmed', reason: 'direct', paymentStatus: 'completed' });
+      if (target) Object.assign(target, { status: 'confirmed', reason: 'direct', paymentStatus: 'completed', paidAmount: Number(event.cost) });
     }
     return delay(undefined);
   },
