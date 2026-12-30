@@ -7,7 +7,8 @@
  * at its exact size. Set CHROME if it is not in the usual place on a Mac.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -60,6 +61,30 @@ const FILES: [file: string, drawing: keyof typeof DRAWINGS, size: number][] = [
   ['assets/images/logo-mark-light.png', 'mark-light', 1024],
 ];
 
+// The tab icon holds three sizes in one file.
+const TAB_ICON = 'public/favicon.ico';
+const TAB_SIZES = [16, 32, 48];
+const PAINTED: typeof FILES = [...FILES, ...TAB_SIZES.map((size): (typeof FILES)[number] => ['', 'app-icon', size])];
+
+/** An .ico: a short list of what is inside, then the pictures one after another. */
+const ico = (images: Buffer[]) => {
+  const list = Buffer.alloc(6 + 16 * images.length);
+  list.writeUInt16LE(1, 2);
+  list.writeUInt16LE(images.length, 4);
+  let offset = list.length;
+  images.forEach((image, index) => {
+    const at = 6 + 16 * index;
+    list.writeUInt8(TAB_SIZES[index], at);
+    list.writeUInt8(TAB_SIZES[index], at + 1);
+    list.writeUInt16LE(1, at + 4);
+    list.writeUInt16LE(32, at + 6);
+    list.writeUInt32LE(image.length, at + 8);
+    list.writeUInt32LE(offset, at + 12);
+    offset += image.length;
+  });
+  return Buffer.concat([list, ...images]);
+};
+
 const page = (body: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#8b90a0}svg{display:block}</style></head><body>${body}</body></html>\n`;
 writeFileSync('design/logo/mark.html', page(Object.values(DRAWINGS).join('\n')));
@@ -70,7 +95,7 @@ try {
   writeFileSync(
     painter,
     page(`<pre id="out"></pre><script>
-const drawings = ${JSON.stringify(DRAWINGS)}, files = ${JSON.stringify(FILES)};
+const drawings = ${JSON.stringify(DRAWINGS)}, files = ${JSON.stringify(PAINTED)};
 Promise.all(files.map(async ([, name, size]) => {
   const image = new Image(size, size);
   image.src = 'data:image/svg+xml,' + encodeURIComponent(drawings[name]);
@@ -87,9 +112,18 @@ Promise.all(files.map(async ([, name, size]) => {
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }
   );
   const painted = dom.match(/<pre id="out">([^<]+)<\/pre>/)?.[1].split(' ') ?? [];
-  if (painted.length !== FILES.length) throw new Error(`Chrome painted ${painted.length} of ${FILES.length} files`);
-  FILES.forEach(([file], index) => writeFileSync(file, Buffer.from(painted[index], 'base64')));
-  console.log(`Wrote design/logo/mark.html and ${FILES.length} images`);
+  if (painted.length !== PAINTED.length) throw new Error(`Chrome painted ${painted.length} of ${PAINTED.length} files`);
+  const images = painted.map((image) => Buffer.from(image, 'base64'));
+  FILES.forEach(([file], index) => writeFileSync(file, images[index]));
+  const tabIcon = ico(images.slice(FILES.length));
+  writeFileSync(TAB_ICON, tabIcon);
+
+  // Browsers keep a tab icon for weeks unless its address changes.
+  const version = createHash('md5').update(tabIcon).digest('hex').slice(0, 8);
+  for (const file of ['app/+html.tsx', 'public/manifest.json']) {
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/\?v=\w+/g, `?v=${version}`));
+  }
+  console.log(`Wrote design/logo/mark.html, ${FILES.length} images and the tab icon, version ${version}`);
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

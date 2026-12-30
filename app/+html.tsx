@@ -46,9 +46,11 @@ export default function Root({ children }: { children: React.ReactNode }) {
         <meta name="apple-mobile-web-app-title" content="Third Space" />
 
         {/* iOS reads this rather than the manifest for the home-screen icon. */}
-        <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-        <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-        <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=54ff2f86" />
+        {/* scripts/build-logo.ts changes the ?v= with the logo, so browsers fetch the new one. */}
+        <link rel="icon" sizes="48x48" href="/favicon.ico?v=54ff2f86" />
+        <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=54ff2f86" />
+        <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png?v=54ff2f86" />
 
         {/* Link previews for the site itself; an activity has its own. */}
         <meta property="og:site_name" content="The Third Space" />
@@ -59,7 +61,7 @@ export default function Root({ children }: { children: React.ReactNode }) {
           content="Find what is happening around you, and the people doing it."
         />
         {/* Absolute: a crawler has no page to resolve a relative path against. */}
-        <meta property="og:image" content="https://thethirdspaceapp.com/icons/icon-512.png" />
+        <meta property="og:image" content="https://thethirdspaceapp.com/icons/icon-512.png?v=54ff2f86" />
         <meta name="twitter:card" content="summary" />
 
         {PRELOADED_FONTS.map((href) => (

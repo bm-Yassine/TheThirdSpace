@@ -7,6 +7,21 @@
       "source": "/e/:eventId",
       "destination": "/api/event-preview?id=:eventId"
     },
+    { "source": "/activity_detail", "destination": "/activity_detail.html" },
+    { "source": "/chats", "destination": "/chats.html" },
+    { "source": "/create", "destination": "/create.html" },
+    { "source": "/favorites", "destination": "/favorites.html" },
+    { "source": "/home", "destination": "/home.html" },
+    { "source": "/legal", "destination": "/legal.html" },
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/manage_event", "destination": "/manage_event.html" },
+    { "source": "/moderation", "destination": "/moderation.html" },
+    { "source": "/notifications", "destination": "/notifications.html" },
+    { "source": "/onboarding", "destination": "/onboarding.html" },
+    { "source": "/organizer_info", "destination": "/organizer_info.html" },
+    { "source": "/payment", "destination": "/payment.html" },
+    { "source": "/post_event_rating", "destination": "/post_event_rating.html" },
+    { "source": "/profile", "destination": "/profile.html" },
     {
       "source": "/((?!api/|_expo/|assets/|favicon\\.ico|.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"

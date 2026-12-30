@@ -6,7 +6,7 @@ screen. This is the working document: phases get ticked off here as they land.
 **Where it stands, 29 December 2026.** Everything you asked for and every extra
 you approved is built. Every flow now runs against a real database and the real
 security rules, on a local copy with test accounts: 68 tests, plus a walk
-through the site in a browser. Another 378 tests cover the logic and the look.
+through the site in a browser. Another 380 tests cover the logic and the look.
 Still unproven: the live site, which runs the November version until you push,
 and real emails, which need the account in section 6.
 
@@ -112,8 +112,9 @@ Nothing here is proven on the live site yet; that is the last part of Phase 5.
 
 *As found on 16 November. Fixed: B1 to B9 (B2 takes effect when the rules are
 deployed; B3 in part: euros and a refund list, while payouts to hosts are by
-hand). Half done: B10, App Check is in the code and still has to be switched on in
-Firebase; there are no daily limits. Open: B11.*
+hand). Half done: B10, App Check works on the live site since 30 December and still has to
+be enforced; there are no daily limits. B11 is settled: the live storage refuses
+strangers.*
 
 | # | Problem | Why it matters |
 |---|---|---|
@@ -236,11 +237,11 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 | | What | Why |
 |---|---|---|
 | 1 | Java and the Firebase tools | Done, 29 December |
-| 2 | Add `EXPO_PUBLIC_RECAPTCHA_SITE_KEY` in Vercel, then push | Every signed-in request to the live server fails until the push (section 9). The rules are up to date |
+| 2 | Add `EXPO_PUBLIC_RECAPTCHA_SITE_KEY` in Vercel, then push | Done, 30 December. The live server answers properly again (section 9) |
 | 3 | In Vercel: `MODERATOR_EMAILS`, and `CRON_SECRET` (any long random text) | Done, 30 December |
-| 4 | Resend account, verify `thethirdspaceapp.com`, then `RESEND_API_KEY` in Vercel | Set up 30 December; starts with the next deployment. The free plan sends 100 a day |
-| 5 | Google Cloud Console: restrict the Firebase web key to your domains | The real fix for the key warning you were emailed about |
-| 6 | Firebase Console: App Check. The reCAPTCHA key exists and the code is in; Firebase still refuses it | Stops scripts flooding the app (B10) |
+| 4 | Resend account, verify `thethirdspaceapp.com`, then `RESEND_API_KEY` in Vercel | Set up 30 December; no real email seen yet. The free plan sends 100 a day |
+| 5 | Google Cloud Console: restrict the Firebase web key to your domains | Done, 30 December. Other sites are refused |
+| 6 | Firebase Console: enforce App Check for Firestore and Storage, once nearly all requests show as verified | Stops scripts flooding the app (B10). Until then it only counts them |
 | 7 | Create the first 10 to 15 real activities | An empty feed is the worst first impression |
 | 8 | Stripe: one test payment on the live site, then activate the account and switch the three keys | Until then nobody can be charged for real |
 | 9 | Before real money: Vercel's paid plan, advice on holding ticket money, and an address and phone number for the legal notice | The free plan is for personal use only; the other two are legal questions |
@@ -291,6 +292,11 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
   packages in an older way than this machine does, and one inside Firebase's
   refused it. Every test passed here. Found in Vercel's error log on 30 December;
   a test now loads the server the way Vercel does.
+- **Every page but the first was built twice in the browser.** Vercel sent the home
+  page's HTML for all of them, so each logged an error and was drawn again. Each
+  page has its own now.
+- **Browsers kept showing an old tab icon.** Its address never changed, so they
+  never asked again. It now changes with the logo.
 - **App Check would have frozen the app for anyone with a content blocker.**
   Firebase waits for Google's script for ever. It now goes on without it.
 - **Joining something you couldn't join hung for over three minutes** instead of

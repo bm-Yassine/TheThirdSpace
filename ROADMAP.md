@@ -44,7 +44,7 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 
 1. See one real email arrive. The email service is connected.
 2. Pay for one activity on the live site with Stripe's test card, then switch Stripe to live.
-3. Finish App Check, so scripts cannot flood the app. The code is in; Firebase still has to be told about the key, then to enforce it.
+3. Enforce App Check for the database and storage, once nearly all requests show as verified.
 4. Put real activities in it.
 5. Walk through it once more on the live site.
 

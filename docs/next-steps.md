@@ -6,22 +6,22 @@ names change now and then; the place to look stays the same.
 
 | | Where | What | Time |
 |---|---|---|---|
-| 1 | Vercel, then Terminal | Add the reCAPTCHA key, put the app online | 5 min |
+| 1 | Vercel, then Terminal | Add the reCAPTCHA key, put the app online | Done, 30 December |
 | 2 | Vercel | Two values and your name | Done, 30 December |
 | 3 | Stripe | One pretend payment on the live site | 10 min |
-| 4 | Google Cloud | Restrict the key | 10 min |
-| 5 | Google Cloud and Firebase | App Check | 10 min, then a few days' wait |
+| 4 | Google Cloud | Restrict the key | Done, 30 December |
+| 5 | Google Cloud and Firebase | App Check | Works since 30 December; Enforce in a few days |
 | 6 | Resend and Vercel | Emails | Set up 30 December; one check left |
 | 7 | Stripe and Vercel | Real payments | When section 7 is settled |
 | 8 | The app | Fill it and walk through it | Two weeks |
 
 ## 1. Vercel, then Terminal: put the app online
 
-**This one is urgent.** On the live site nobody signed in can join, pay, block,
-or open the moderation page until it is done: the server failed on every one of
-those requests. The push carries the fix.
+Done on 30 December. Until 15:29 that day, nobody signed in could join, pay, block
+or open the moderation page on the live site, so anything tried before then is
+worth trying again.
 
-First, in [Vercel](https://vercel.com) → `third-space-app` → Settings →
+In [Vercel](https://vercel.com) → `third-space-app` → Settings →
 Environment Variables, add `EXPO_PUBLIC_RECAPTCHA_SITE_KEY` with the reCAPTCHA
 key as its value. Tick Production only. It is public, like the Firebase ones.
 Adding it before the push means the same deployment picks it up.
@@ -140,9 +140,11 @@ It keeps scripts from flooding the app. The code is in; steps 1 and 2 are done.
 The script tag and the button example Google shows next to the key are not
 needed. Firebase loads reCAPTCHA by itself and checks the answer.
 
-Once the App Check page shows that nearly all requests are verified, for a few
-days, press Enforce for Firestore, Storage and Authentication. From then on,
-someone whose browser blocks reCAPTCHA can't use the app, and `npx expo start` on
+Once the App Check page (APIs tab) shows that nearly all requests are verified, for
+a few days, press Enforce for **Cloud Firestore and Cloud Storage only**. It takes
+up to 15 minutes. Leave Authentication alone: password-reset links open on a page
+of Firebase's own, and nothing in its guides says that page would still work.
+From then on, someone whose browser blocks reCAPTCHA can't use the app, and `npx expo start` on
 your own machine needs a debug token (App Check → the app → Manage debug tokens).
 
 ## 6. Resend and Vercel: emails
