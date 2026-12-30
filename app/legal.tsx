@@ -5,6 +5,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { Choice } from '../components/ui/Chip';
 import Screen, { Section } from '../components/ui/Screen';
 import { Color, Type } from '../constants/design';
+import { RECAPTCHA_SITE_KEY } from '../lib/config';
 
 /**
  * Privacy policy, terms and the legal notice French law asks for.
@@ -32,6 +33,9 @@ const PRIVACY: Clause[] = [
       'Ratings: the qualities and star ratings you give and receive after an event.',
       'Payments: if you pay for an event, Stripe processes the card details. We never see or store your card number. We keep a record that a payment happened, its amount, and which event it was for.',
       'Page views: Vercel Web Analytics counts which pages are visited. It is cookieless and aggregate — the referring site, country, browser and device type, with no persistent identifier and nothing tied to your account.',
+      ...(RECAPTCHA_SITE_KEY
+        ? ['Protection from scripts: Google reCAPTCHA checks that a person is using the app. It looks at your device and at how the page is used, and may set a cookie to do it. Google’s own privacy policy and terms apply to that.']
+        : []),
     ],
   },
   {
@@ -40,7 +44,7 @@ const PRIVACY: Clause[] = [
       'We do not store where you are. If you allow it, your location is used on your own device to sort by distance and is never sent to us. An activity has a location only because its host chose a place for it.',
       'We do not keep what a photo knows about where it was taken: that is removed before it is uploaded.',
       'We do not sell your data, and we do not share it with advertisers.',
-      'We do not use advertising trackers, and nothing follows you across other websites.',
+      'We do not use advertising trackers, and we do not follow you across other websites.',
     ],
   },
   {

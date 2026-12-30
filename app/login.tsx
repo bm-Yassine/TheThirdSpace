@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -20,6 +21,7 @@ import Mark from '../components/ui/Mark';
 import { eased, type PressState } from '../components/ui/web';
 import { Color, Radius, Shadow, Space, TouchTarget, Type } from '../constants/design';
 import { placeToReturnTo } from '../lib/comeBack';
+import { RECAPTCHA_SITE_KEY } from '../lib/config';
 import { useGoogleSignIn } from '../lib/googleAuth';
 
 type Mode = 'login' | 'signup';
@@ -247,6 +249,20 @@ export default function LoginScreen() {
             </Text>
           ) : (
             <Button title="Forgot your password?" variant="quiet" size="sm" onPress={forgot} disabled={busy} />
+          )}
+          {!!RECAPTCHA_SITE_KEY && (
+            // Google asks for this wherever its badge is not shown.
+            <Text style={[Type.small, styles.center, { color: Color.text3 }]}>
+              This site is protected by reCAPTCHA and the Google{' '}
+              <Text accessibilityRole="link" style={styles.inlineLink} onPress={() => Linking.openURL('https://policies.google.com/privacy')}>
+                Privacy Policy
+              </Text>{' '}
+              and{' '}
+              <Text accessibilityRole="link" style={styles.inlineLink} onPress={() => Linking.openURL('https://policies.google.com/terms')}>
+                Terms of Service
+              </Text>{' '}
+              apply.
+            </Text>
           )}
         </Enter>
 

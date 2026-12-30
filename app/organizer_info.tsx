@@ -16,7 +16,7 @@ import { showAlert } from '../lib/alert';
 import { useAuth } from '../lib/auth';
 import { ensureConfirmedEmail } from '../lib/confirmEmail';
 import { setBlockedUserIds } from '../lib/eventFeed';
-import { useIsHidden } from '../lib/useEventFeed';
+import { useIsBlocked, useIsHidden } from '../lib/useEventFeed';
 import { useTaste } from '../lib/taste';
 import { categoryByLabel } from '../lib/taxonomy';
 import { usePerson } from '../lib/usePerson';
@@ -37,6 +37,7 @@ export default function PersonScreen() {
   const person = usePerson(user ? uid : '');
   const [reporting, setReporting] = useState(false);
   const hidden = useIsHidden(uid);
+  const blocked = useIsBlocked(uid);
 
   if (!initializing && !user) {
     return (
@@ -87,12 +88,20 @@ export default function PersonScreen() {
         },
       },
     ]);
+  const unblock = async () => {
+    try {
+      await dataService.unblockUser(uid);
+      setBlockedUserIds(await dataService.getBlockedUserIds());
+    } catch {
+      showAlert('That didn’t work', 'Try again in a moment.');
+    }
+  };
 
   return (
     <Screen
       back
       footer={
-        you ? undefined : (
+        you || blocked ? undefined : (
           <Button
             title={`Write to ${first}`}
             icon="chat"
@@ -157,7 +166,13 @@ export default function PersonScreen() {
         {!you && (
           <View style={styles.safety}>
             <Button title="Report" icon="flag" variant="quiet" size="sm" onPress={() => setReporting(true)} />
-            <Button title={`Block ${first}`} icon="ban" variant="quiet" size="sm" onPress={block} />
+            <Button
+              title={blocked ? `Unblock ${first}` : `Block ${first}`}
+              icon={blocked ? 'undo' : 'ban'}
+              variant="quiet"
+              size="sm"
+              onPress={blocked ? unblock : block}
+            />
           </View>
         )}
       </Enter>

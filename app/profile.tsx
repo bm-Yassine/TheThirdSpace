@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
 
 import { authService, dataService } from '../Backend/firebase';
+import BlockedPeople from '../components/BlockedPeople';
 import DeleteAccountDialog from '../components/DeleteAccountDialog';
 import EventRow from '../components/EventRow';
 import Icon from '../components/Icon';
@@ -59,6 +60,7 @@ export default function ProfileScreen() {
   const [toRate, setToRate] = useState<{ event: Event }[]>([]);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [seeingBlocked, setSeeingBlocked] = useState(false);
   const [uploading, setUploading] = useState(false);
 
   const loadMine = useCallback(async () => {
@@ -184,6 +186,7 @@ export default function ProfileScreen() {
           <EmailSettings uid={user.uid} />
 
           <View style={{ gap: 4 }}>
+            <Button title="Blocked people" variant="quiet" onPress={() => setSeeingBlocked(true)} />
             <Button title="Privacy and terms" variant="quiet" onPress={() => router.push('/legal')} />
             <Button
               title="Sign out"
@@ -287,6 +290,7 @@ export default function ProfileScreen() {
       )}
 
       {editing && <EditProfile onClose={() => setEditing(false)} />}
+      {seeingBlocked && <BlockedPeople onClose={() => setSeeingBlocked(false)} />}
       <DeleteAccountDialog
         visible={deleting}
         onClose={() => setDeleting(false)}

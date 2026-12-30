@@ -428,6 +428,13 @@ describe('blocking', () => {
     assert.doesNotMatch(JSON.stringify(said.map((doc) => doc.data())) + JSON.stringify(mailTo('Pest')), /blocked/i);
   });
 
+  it('can be looked up, by name, and only by whoever did it', async () => {
+    await as('Iris');
+    assert.deepEqual(await dataService.getBlockedPeople(), [{ uid: uids.Pest, name: 'Pest', photoURL: null }]);
+    await as('Pest');
+    assert.deepEqual(await dataService.getBlockedPeople(), []);
+  });
+
   it('ends when it is lifted', async () => {
     await as('Iris');
     await dataService.unblockUser(uids.Pest);

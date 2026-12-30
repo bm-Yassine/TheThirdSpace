@@ -24,6 +24,8 @@ import type { ChatMessage, ConversationSummary, UserCommitment, UserProfile } fr
 const delay = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(value), ms));
 
+let blocked: string[] = [];
+
 type Row = Parameters<typeof countedStatus>[0];
 
 const applyCounters = (event: any, from: Row, to: Row) => {
@@ -404,16 +406,24 @@ export const demoService = {
     return delay(undefined);
   },
 
-  async blockUser() {
+  async blockUser(uid: string) {
+    blocked.unshift(uid);
     return delay(undefined);
   },
 
-  async unblockUser() {
+  async unblockUser(uid: string) {
+    blocked = blocked.filter((id) => id !== uid);
     return delay(undefined);
   },
 
   async getBlockedUserIds() {
-    return delay([] as string[]);
+    return delay([...blocked]);
+  },
+
+  async getBlockedPeople() {
+    return Promise.all(
+      blocked.map(async (uid) => ({ uid, name: (await this.getUserProfile(uid))?.displayName ?? 'Someone', photoURL: null }))
+    );
   },
 
   async getHiddenHosts() {

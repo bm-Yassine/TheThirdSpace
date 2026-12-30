@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
-import { getCachedEventFeed, getEventFeedError, isHiddenHost, onHostsHidden, preloadEventFeed } from './eventFeed';
+import { getCachedEventFeed, getEventFeedError, isBlocked, isHiddenHost, onHostsHidden, preloadEventFeed } from './eventFeed';
 import type { Event } from './types';
 
 /** What is coming up: from the cache at once, then fresh. */
@@ -32,3 +32,7 @@ export function useEventFeed() {
 /** Whether to treat this person, and what they host, as not there. */
 export const useIsHidden = (uid: string): boolean =>
   useSyncExternalStore(onHostsHidden, () => isHiddenHost(uid), () => false);
+
+/** Whether you have blocked this person. */
+export const useIsBlocked = (uid: string): boolean =>
+  useSyncExternalStore(onHostsHidden, () => isBlocked(uid), () => false);

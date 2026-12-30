@@ -16,6 +16,14 @@ export const LOCAL_PROJECT =
 /** Stripe publishable key; when absent the payment screen runs in demo mode. */
 export const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
 
+/**
+ * App Check's reCAPTCHA key. It is public, and works only on the live domain,
+ * so the demo and the local copy go without. Unset, App Check stays off: the
+ * app works until it is enforced in the Firebase console.
+ */
+export const RECAPTCHA_SITE_KEY =
+  DEMO_MODE || LOCAL_PROJECT ? '' : process.env.EXPO_PUBLIC_RECAPTCHA_SITE_KEY || '';
+
 /** Base URL of the payments API (Vercel serverless functions). */
 export const PAYMENTS_API_BASE_URL =
   process.env.EXPO_PUBLIC_PAYMENTS_API_BASE_URL || '/api';

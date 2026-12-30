@@ -28,7 +28,7 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 - One-to-one chat with unread dots
 - Ratings in both directions, and a public history for everyone
 - Stamps, four levels, familiar faces, and a next pick after every rating
-- Reporting, blocking that works both ways, and a private moderation page
+- Reporting, blocking that works both ways, a list to unblock from, and a private moderation page
 
 **Reaching people**
 - An inbox in the app
@@ -42,9 +42,9 @@ is [`docs/launch-plan.md`](docs/launch-plan.md).
 
 ## Before launch
 
-1. Connect an email service.
+1. See one real email arrive. The email service is connected.
 2. Pay for one activity on the live site with Stripe's test card, then switch Stripe to live.
-3. Turn on App Check, so scripts cannot flood the app.
+3. Finish App Check, so scripts cannot flood the app. The code is in; Firebase still has to be told about the key, then to enforce it.
 4. Put real activities in it.
 5. Walk through it once more on the live site.
 

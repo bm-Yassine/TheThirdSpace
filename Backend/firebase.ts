@@ -52,10 +52,11 @@ import {
 import { connectStorageEmulator, getStorage } from 'firebase/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isUnread } from '../lib/unread';
-import { DEMO_MODE, LOCAL_PROJECT, PAYMENTS_API_BASE_URL } from '../lib/config';
+import { DEMO_MODE, LOCAL_PROJECT, PAYMENTS_API_BASE_URL, RECAPTCHA_SITE_KEY } from '../lib/config';
 import type { ModerationAction, ModerationQueue } from '../lib/moderation';
 import type { Personality } from '../lib/personality';
 import { demoService } from '../lib/demoService';
+import { startAppCheck } from '../lib/appCheck';
 import { withTimeout } from '../lib/async';
 import { DEFAULT_EVENT_DURATION_MINUTES, getEventStart, hasEventEnded, toMillis } from '../lib/eventTime';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from '../lib/types';
@@ -117,6 +118,12 @@ export const googleClientIds = {
 // Initialize Firebase
 const firstTime = !getApps().length;
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+
+// Before anything else touches Firebase. There is no page to load reCAPTCHA into
+// while the site is being built.
+if (firstTime && RECAPTCHA_SITE_KEY && Platform.OS === 'web' && typeof document !== 'undefined') {
+  startAppCheck(app, RECAPTCHA_SITE_KEY);
+}
 
 // Analytics is web-only, skip in React Native
 // const analytics = Platform.OS === 'web' ? getAnalytics(app) : null;
@@ -293,6 +300,8 @@ export interface UserCommitment {
   eventStartsAt?: any;
   organizerUid?: string | null;
 }
+
+export type BlockedPerson = { uid: string; name: string; photoURL: string | null };
 
 export interface ConversationSummary {
   id: string;
@@ -1218,6 +1227,20 @@ const firestoreDataService = {
     if (!user) return [];
     const snapshot = await getDocs(collection(db, 'users', user.uid, 'blocked'));
     return snapshot.docs.map((snap) => snap.id);
+  },
+
+  /** The same people, with their names, the last one blocked first. */
+  async getBlockedPeople(): Promise<BlockedPerson[]> {
+    const user = auth.currentUser;
+    if (!user) return [];
+    const { docs } = await getDocs(collection(db, 'users', user.uid, 'blocked'));
+    docs.sort((a, b) => dateToMillis(b.data().blockedAt) - dateToMillis(a.data().blockedAt));
+    return Promise.all(
+      docs.map(async ({ id }) => {
+        const profile = await this.getUserProfile(id);
+        return { uid: id, name: profile ? profile.displayName || 'Someone' : 'Deleted account', photoURL: profile?.photoURL ?? null };
+      })
+    );
   },
 
   /** Who has blocked you, so that what they host can be left out. */

@@ -86,6 +86,9 @@ export const setHiddenHosts = (ids: string[]) => {
   rebuildIfChanged(before, hiddenHosts);
 };
 
+/** Whether the viewer has blocked this person. */
+export const isBlocked = (uid: string) => blockedUserIds.has(uid);
+
 /** Whether this person has blocked the viewer. */
 export const isHiddenHost = (uid: string) => hiddenHosts.has(uid);
 

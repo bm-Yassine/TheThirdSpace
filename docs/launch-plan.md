@@ -5,8 +5,8 @@ screen. This is the working document: phases get ticked off here as they land.
 
 **Where it stands, 29 December 2026.** Everything you asked for and every extra
 you approved is built. Every flow now runs against a real database and the real
-security rules, on a local copy with test accounts: 63 tests, plus a walk
-through the site in a browser. Another 370 tests cover the logic and the look.
+security rules, on a local copy with test accounts: 68 tests, plus a walk
+through the site in a browser. Another 378 tests cover the logic and the look.
 Still unproven: the live site, which runs the November version until you push,
 and real emails, which need the account in section 6.
 
@@ -65,13 +65,14 @@ Nothing here is proven on the live site yet; that is the last part of Phase 5.
 | **Rewards**: 12 stamps, four levels as a ring around your picture, familiar faces, and a next pick after rating | Built |
 | Report someone | Built |
 | Block someone: neither sees the other's activities, they can't join or write, and they lose any place at yours. They aren't told | Built |
+| See who you have blocked, and unblock them | Built |
 
 ### Hearing about things
 
 | Functionality | Status |
 |---|---|
 | Inbox in the app | Built |
-| Email: today's activities, rating prompts, three ideas for the weekend (Thursdays), news about your places, new messages. Can be turned off | Built, needs the email account |
+| Email: today's activities, rating prompts, three ideas for the weekend (Thursdays), news about your places, new messages. Can be turned off | Built. The email account is set up; no real email seen yet |
 | Phone push (native apps only) | Built, untested on a device |
 
 ### For you only
@@ -111,7 +112,8 @@ Nothing here is proven on the live site yet; that is the last part of Phase 5.
 
 *As found on 16 November. Fixed: B1 to B9 (B2 takes effect when the rules are
 deployed; B3 in part: euros and a refund list, while payouts to hosts are by
-hand). Open: B10, B11.*
+hand). Half done: B10, App Check is in the code and still has to be switched on in
+Firebase; there are no daily limits. Open: B11.*
 
 | # | Problem | Why it matters |
 |---|---|---|
@@ -141,7 +143,7 @@ Each phase ends with the app deployable and with a stated proof.
       create → join → request/approve → waitlist/promote → leave → chat → end
       the activity → rate both ways → delete account
 - [x] Security-rule tests for every collection, including "user A cannot read user B's private data"
-- **Proof:** `npm run test:local`, 67 of 67 on 30 December. It found two faults
+- **Proof:** `npm run test:local`, 68 of 68 on 30 December. It found two faults
   that would have reached people; both are fixed (section 9). To click around
   yourself: `npm run local`, then http://localhost:5055.
 
@@ -234,11 +236,11 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 | | What | Why |
 |---|---|---|
 | 1 | Java and the Firebase tools | Done, 29 December |
-| 2 | Push, then `npm run deploy:rules` | First done 30 December. Needed again now: the live rules still refuse a price |
-| 3 | In Vercel: `MODERATOR_EMAILS`, and `CRON_SECRET` (any long random text) | Opens `/moderation` to you; guards the daily job |
-| 4 | Resend account, verify `thethirdspaceapp.com`, then `RESEND_API_KEY` in Vercel | No email is sent without it. The free plan sends 100 a day |
+| 2 | Add `EXPO_PUBLIC_RECAPTCHA_SITE_KEY` in Vercel, then push | Every signed-in request to the live server fails until the push (section 9). The rules are up to date |
+| 3 | In Vercel: `MODERATOR_EMAILS`, and `CRON_SECRET` (any long random text) | Done, 30 December |
+| 4 | Resend account, verify `thethirdspaceapp.com`, then `RESEND_API_KEY` in Vercel | Set up 30 December; starts with the next deployment. The free plan sends 100 a day |
 | 5 | Google Cloud Console: restrict the Firebase web key to your domains | The real fix for the key warning you were emailed about |
-| 6 | Firebase Console: App Check, with a reCAPTCHA key for the site | Stops scripts flooding the app (B10). I add the code once the key exists |
+| 6 | Firebase Console: App Check. The reCAPTCHA key exists and the code is in; Firebase still refuses it | Stops scripts flooding the app (B10) |
 | 7 | Create the first 10 to 15 real activities | An empty feed is the worst first impression |
 | 8 | Stripe: one test payment on the live site, then activate the account and switch the three keys | Until then nobody can be charged for real |
 | 9 | Before real money: Vercel's paid plan, advice on holding ticket money, and an address and phone number for the legal notice | The free plan is for personal use only; the other two are legal questions |
@@ -266,7 +268,8 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 8. **The refunds list and the emails for messages and changed times** are
    confirmed (30 December). The legal notice names Yassine Bendimerad as the
    developer and publisher.
-9. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
+9. **A list of the people you have blocked**, to unblock them from (30 December).
+10. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
    service (X7), native store builds (X8).
 
 ## 8. Done means
@@ -283,6 +286,13 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
   validation rule, was wrong.
 - **Nobody could ever be moved up from a waitlist**, and people could mark
   themselves as paid. Both came from deciding places in the browser.
+- **On the live site, every signed-in request to the server failed**: joining,
+  paying, blocking, message emails, moderation, deleting an account. Vercel loads
+  packages in an older way than this machine does, and one inside Firebase's
+  refused it. Every test passed here. Found in Vercel's error log on 30 December;
+  a test now loads the server the way Vercel does.
+- **App Check would have frozen the app for anyone with a content blocker.**
+  Firebase waits for Google's script for ever. It now goes on without it.
 - **Joining something you couldn't join hung for over three minutes** instead of
   saying why: a called-off activity, a finished one, or your own. The database
   took the refusal for a passing fault and kept trying. Found on the local copy.

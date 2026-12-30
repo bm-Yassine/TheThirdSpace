@@ -6,22 +6,32 @@ names change now and then; the place to look stays the same.
 
 | | Where | What | Time |
 |---|---|---|---|
-| 1 | Terminal | Put the app and its rules online | 5 min |
-| 2 | Vercel | Two values and your name | 10 min |
+| 1 | Vercel, then Terminal | Add the reCAPTCHA key, put the app online | 5 min |
+| 2 | Vercel | Two values and your name | Done, 30 December |
 | 3 | Stripe | One pretend payment on the live site | 10 min |
 | 4 | Google Cloud | Restrict the key | 10 min |
-| 5 | Firebase | App Check, first half | 10 min |
-| 6 | Resend and Vercel | Emails | 15 min, then waiting |
+| 5 | Google Cloud and Firebase | App Check | 10 min, then a few days' wait |
+| 6 | Resend and Vercel | Emails | Set up 30 December; one check left |
 | 7 | Stripe and Vercel | Real payments | When section 7 is settled |
 | 8 | The app | Fill it and walk through it | Two weeks |
 
-## 1. Terminal: put the app and its rules online
+## 1. Vercel, then Terminal: put the app online
+
+**This one is urgent.** On the live site nobody signed in can join, pay, block,
+or open the moderation page until it is done: the server failed on every one of
+those requests. The push carries the fix.
+
+First, in [Vercel](https://vercel.com) → `third-space-app` → Settings →
+Environment Variables, add `EXPO_PUBLIC_RECAPTCHA_SITE_KEY` with the reCAPTCHA
+key as its value. Tick Production only. It is public, like the Firebase ones.
+Adding it before the push means the same deployment picks it up.
 
 ```bash
 git push origin main
 ```
 
-Wait until the newest deployment in Vercel says Ready, then:
+The database rules have not changed since the last time. When they do, wait until
+the newest deployment in Vercel says Ready, then:
 
 ```bash
 npm run deploy:rules
@@ -58,7 +68,10 @@ come from the app's code (`lib/money.ts`).
 
 ## 3. Stripe: one pretend payment on the live site
 
-The site is in Stripe's test mode, so no card is really charged.
+The site is in Stripe's test mode, so no card is really charged. That also means
+**anyone can join a paid activity for free**, with the pretend card below. It
+stops with section 7: live Stripe refuses pretend cards, and a place is only given
+once Stripe itself says it was paid.
 
 1. Open [dashboard.stripe.com](https://dashboard.stripe.com) and make sure you are
    in test mode (it may be called a sandbox).
@@ -94,8 +107,12 @@ This is what Google's warning emails were about.
 3. **API restrictions → Restrict key**, and tick: Identity Toolkit, Token Service,
    Cloud Firestore, Cloud Storage for Firebase, Firebase Installations, Firebase
    App Check, Firebase Management.
-4. Save, and wait five minutes.
-5. On the live site: sign out, sign in with an email, sign in with Google, and
+4. Save. Google may warn that the key was used for `geocoding-backend` and ask you
+   to type UPDATE. Type it. The app has never used that service (addresses come
+   from OpenStreetMap), and it is not switched on in the project, so those
+   requests are refused already.
+5. Wait five minutes.
+6. On the live site: sign out, sign in with an email, sign in with Google, and
    open a password reset link.
 
 If one of those fails, set the restriction back to None and say which.
@@ -103,26 +120,38 @@ If one of those fails, set the restriction back to None and say which.
 After this, `npx expo start` on your own machine can't reach the real database.
 Use `npm run local` or demo mode, or add `localhost:8081/*` to the list.
 
-## 5. Firebase: App Check, first half
+## 5. Google Cloud and Firebase: App Check
 
-It keeps scripts from flooding the app.
+It keeps scripts from flooding the app. The code is in; steps 1 and 2 are done.
 
 1. Open [reCAPTCHA in Google Cloud](https://console.cloud.google.com/security/recaptcha?project=thirdspace-8092b)
    (it may be called Fraud Defense). Enable the API if it asks.
 2. Create a key: type **Web**, domain `thethirdspaceapp.com`. Leave the checkbox
    challenge off, and don't add localhost.
-3. Open [App Check in Firebase](https://console.firebase.google.com/project/thirdspace-8092b/appcheck)
-   → Apps → the web app → reCAPTCHA Enterprise → paste the key → Save.
-4. **Don't press Enforce.** It would lock everyone out until the app sends the
-   proof. The key is public, so it can be shared for the code to be added.
+3. Enable the [Firebase App Check API](https://console.cloud.google.com/apis/library/firebaseappcheck.googleapis.com?project=thirdspace-8092b).
+   Then make sure it is ticked in the key's list from section 4.
+4. Open [App Check in Firebase](https://console.firebase.google.com/project/thirdspace-8092b/appcheck)
+   → Apps → the web app → **reCAPTCHA Enterprise** → paste the key → Save.
+   Not the plain "reCAPTCHA" choice: that one asks for a secret key, which this
+   kind of key doesn't have.
+5. **Don't press Enforce yet.** Until the app is live with the key from section 1
+   and Firebase accepts it, that would lock everyone out.
 
-Once that code is live and the App Check page shows verified requests, press
-Enforce for Firestore, Storage and Authentication.
+The script tag and the button example Google shows next to the key are not
+needed. Firebase loads reCAPTCHA by itself and checks the answer.
+
+Once the App Check page shows that nearly all requests are verified, for a few
+days, press Enforce for Firestore, Storage and Authentication. From then on,
+someone whose browser blocks reCAPTCHA can't use the app, and `npx expo start` on
+your own machine needs a debug token (App Check → the app → Manage debug tokens).
 
 ## 6. Resend and Vercel: emails
 
 Confirmation and password emails already work: Firebase sends those. This is for
 everything else: requests, answers, reminders, new messages, changed times.
+
+Steps 1 to 5 are done. The key reaches the app with the push in section 1; then do
+the check at the end.
 
 1. Create an account at [resend.com](https://resend.com). The free plan sends 100
    emails a day and 3,000 a month.

@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
-import { dataService } from '../Backend/firebase';
+import { dataService, type ConversationSummary } from '../Backend/firebase';
 import { useAuth } from './auth';
+import { isBlocked, onHostsHidden } from './eventFeed';
 
 /**
  * How many conversations have something new in them.
@@ -23,21 +24,23 @@ export function UnreadChatsProvider({ children }: { children: React.ReactNode })
       return;
     }
 
-    // Someone you blocked cannot make the tab light up.
-    let blocked = new Set<string>();
-    dataService
-      .getBlockedUserIds()
-      .then((ids) => {
-        blocked = new Set(ids);
-      })
-      .catch(() => undefined);
+    // Someone you blocked cannot make the tab light up, until you unblock them.
+    let list: ConversationSummary[] = [];
+    const recount = () => setCount(list.filter((item) => item.unread && !isBlocked(item.otherUserId)).length);
 
     try {
-      return dataService.subscribeToConversations(
-        (list) =>
-          setCount(list.filter((item) => item.unread && !blocked.has(item.otherUserId)).length),
+      const stopReading = dataService.subscribeToConversations(
+        (next) => {
+          list = next;
+          recount();
+        },
         () => setCount(0)
       );
+      const stopWatching = onHostsHidden(recount);
+      return () => {
+        stopReading();
+        stopWatching();
+      };
     } catch {
       // The session ended between the check above and here.
       return undefined;

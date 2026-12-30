@@ -22,7 +22,7 @@
 | **Chat** | Realtime one-to-one messaging, with unread dots. |
 | **Rate** | Afterwards, hosts and guests say what stood out about each other. |
 | **Come back** | Stamps, levels, a public history, people you've met, and a next pick after every rating. |
-| **Stay safe** | Blocking works both ways. Reports, takedowns and suspensions on a private moderation page. |
+| **Stay safe** | Blocking works both ways, with a list to undo it. Reports, takedowns and suspensions on a private moderation page. |
 
 ---
 
@@ -94,7 +94,7 @@ npm run local        # the whole site with test accounts, on http://localhost:50
 
 ## Configuration
 
-All client config lives in `.env.local` — see [`.env.example`](.env.example). Everything prefixed `EXPO_PUBLIC_` is bundled into the client, so only publishable values go there.
+All client config lives in `.env.local` — see [`.env.example`](.env.example). Everything prefixed `EXPO_PUBLIC_` is bundled into the client, so only publishable values go there. `EXPO_PUBLIC_RECAPTCHA_SITE_KEY` belongs only in Vercel: it switches App Check on, and the key works only on the live domain.
 
 Server-side secrets are Vercel environment variables with **no** `EXPO_PUBLIC_` prefix:
 
@@ -142,7 +142,7 @@ firestore.rules           Security rules
 
 ## Status
 
-Everything above is built. 370 tests cover the logic, the server and the visual identity, and 63 more run the security rules and every signed-in flow against a local Firebase. What is left is the launch itself.
+Everything above is built. 378 tests cover the logic, the server and the visual identity, and 68 more run the security rules and every signed-in flow against a local Firebase. What is left is the launch itself.
 
 [`ROADMAP.md`](ROADMAP.md) has what is next and the known limitations.
 
