@@ -45,9 +45,12 @@ import {
   orderBy,
   limit,
   onSnapshot,
+  increment,
+  serverTimestamp,
   writeBatch,
   type DocumentData,
   type Unsubscribe,
+  type WriteBatch,
 } from 'firebase/firestore';
 import { connectStorageEmulator, getStorage } from 'firebase/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -61,6 +64,7 @@ import { withTimeout } from '../lib/async';
 import { DEFAULT_EVENT_DURATION_MINUTES, getEventStart, hasEventEnded, toMillis } from '../lib/eventTime';
 import type { Attendee, AttendeeStatus, Rating, ReputationSummary } from '../lib/types';
 import type { AppNotification } from '../lib/notificationCopy';
+import { DAILY, DAY_MS, DailyLimitError, type DailyKind } from '../lib/limits';
 import { normalizeStatus } from '../lib/participation';
 import { fullPlace, publicPlace, type ExactPlace } from '../lib/place';
 
@@ -301,6 +305,35 @@ export interface UserCommitment {
   organizerUid?: string | null;
 }
 
+/**
+ * Writes something that has a daily limit, together with its count. The database
+ * refuses one without the other.
+ */
+const writeCounted = async (kind: DailyKind, id: string, fill: (batch: WriteBatch) => void) => {
+  const counter = doc(db, 'users', auth.currentUser!.uid, 'private', kind);
+  const so = (await getDoc(counter)).data();
+  const over = !so || Date.now() - dateToMillis(so.since) > DAY_MS;
+  if (!over && so.count >= DAILY[kind].most) throw new DailyLimitError(kind);
+
+  const attempt = async (startOver: boolean) => {
+    const batch = writeBatch(db);
+    fill(batch);
+    const step = { count: startOver ? 1 : increment(1), at: serverTimestamp(), last: id };
+    batch.set(counter, startOver ? { ...step, since: serverTimestamp() } : step, { merge: true });
+    await batch.commit();
+  };
+  try {
+    await attempt(over);
+  } catch (error: any) {
+    // The day is counted by the server's clock, and this device's may be off. Or
+    // something else sent at the same moment started the count.
+    if (error?.code !== 'permission-denied') throw error;
+    await attempt(!over).catch(() => {
+      throw error;
+    });
+  }
+};
+
 export type BlockedPerson = { uid: string; name: string; photoURL: string | null };
 
 export interface ConversationSummary {
@@ -537,10 +570,10 @@ const firestoreDataService = {
     };
 
     // Both or neither: an activity nobody can find the way to is no use.
-    const batch = writeBatch(db);
-    batch.set(eventRef, eventWithMeta);
-    batch.set(exactPlaceOf(eventRef.id), place);
-    await batch.commit();
+    await writeCounted('activitiesToday', eventRef.id, (batch) => {
+      batch.set(eventRef, eventWithMeta);
+      batch.set(exactPlaceOf(eventRef.id), place);
+    });
 
     // Keep a direct reference for profile "created events" lookups
     await setDoc(doc(db, 'users', user.uid, 'createdEvents', eventRef.id), {
@@ -951,10 +984,8 @@ const firestoreDataService = {
     if (!participantIds.includes(user.uid)) throw new Error('Access denied');
 
     const messageRef = doc(collection(db, 'conversations', conversationId, 'messages'));
-    await setDoc(messageRef, {
-      senderId: user.uid,
-      text: trimmedText,
-      createdAt: new Date(),
+    await writeCounted('messagesToday', messageRef.id, (batch) => {
+      batch.set(messageRef, { senderId: user.uid, text: trimmedText, createdAt: new Date() });
     });
 
     await updateDoc(conversationRef, {

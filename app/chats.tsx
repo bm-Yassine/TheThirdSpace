@@ -14,6 +14,7 @@ import { Color, Layout, Radius, Space, Type } from '../constants/design';
 import { showAlert } from '../lib/alert';
 import { useAuth } from '../lib/auth';
 import { formatAgo, formatDay, toDate, toMillis } from '../lib/eventTime';
+import { DailyLimitError } from '../lib/limits';
 
 /** Conversations, and the one that is open. */
 export default function ChatsScreen() {
@@ -155,9 +156,12 @@ function Thread({
     setSending(true);
     try {
       await dataService.sendMessage(id, text);
-    } catch {
+    } catch (error) {
       setDraft(text);
-      showAlert('That didn’t send', 'Your message is still here. Try again.');
+      showAlert(
+        'That didn’t send',
+        error instanceof DailyLimitError ? error.message : 'Your message is still here. Try again.'
+      );
     } finally {
       setSending(false);
     }

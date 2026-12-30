@@ -53,6 +53,9 @@ const notices = async (name: string) =>
   (await getAdminDb().collection('users').doc(uids[name]).collection('notifications').get()).docs.map(
     (doc) => (doc.data() as any).kind as string
   );
+/** So that a host who has put up ten things can put up more. */
+const anotherDay = (name: string) =>
+  getAdminDb().doc(`users/${uids[name]}/private/activitiesToday`).delete();
 /** Time passes: the activity is over. */
 const finish = (id: string) =>
   getAdminDb().collection('events').doc(id).update({ startsAt: inHours(-5), endsAt: inHours(-3) });
@@ -463,6 +466,7 @@ describe('money', () => {
   const WEBHOOK = `${SITE}/api/stripe-webhook`;
   let stripe: Server;
   before(async () => {
+    await anotherDay('Hana');
     stripe = await startStripe(WEBHOOK);
   });
   after(() => stripe.close());
@@ -603,6 +607,8 @@ describe('money', () => {
 });
 
 describe('the daily job', () => {
+  before(() => anotherDay('Hana'));
+
   const run = (secret: string) => realFetch(`${SITE}/api/daily`, { headers: { Authorization: `Bearer ${secret}` } });
 
   it('is refused without its secret', async () => {

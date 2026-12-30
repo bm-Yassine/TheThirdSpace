@@ -44,6 +44,15 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/events/$(eventId)/participants/$(uid)).data.status == 'confirmed');
     }
 
+    /**
+     * Comes with its own count, which is within the day's limit. The numbers are
+     * in lib/limits too. Naming the document stops one count covering several.
+     */
+    function counted(kind, id, most) {
+      let tally = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/private/$(kind)).data;
+      return tally.last == id && tally.at == request.time && tally.count <= most;
+    }
+
     /** Fields changed by this write, compared with what is stored. */
     function changedKeys() {
       return request.resource.data.diff(resource.data).affectedKeys();
@@ -61,7 +70,24 @@ service cloud.firestore {
 
       // Settings nobody else may read, such as which emails someone wants.
       match /private/{document} {
-        allow read, write: if isUser(userId);
+        // How many activities and messages today. Only ever goes up by one, and
+        // starts over a day after its first.
+        function isTally() {
+          return document in ['activitiesToday', 'messagesToday'];
+        }
+        function goesUpByOne() {
+          let next = request.resource.data;
+          let over = resource == null || request.time > resource.data.since + duration.value(24, 'h');
+          return next.keys().hasOnly(['count', 'since', 'at', 'last'])
+              && next.at == request.time
+              && (over
+                  ? next.count == 1 && next.since == request.time
+                  : next.count == resource.data.count + 1 && next.since == resource.data.since);
+        }
+
+        allow read: if isUser(userId);
+        allow create, update: if isUser(userId) && (!isTally() || goesUpByOne());
+        allow delete: if isUser(userId) && !isTally();
       }
 
       // Private sub-collections: strictly the owner's own data.
@@ -140,7 +166,8 @@ service cloud.firestore {
                     && request.resource.data.title is string
                     && request.resource.data.title.size() > 0
                     && request.resource.data.title.size() <= 120
-                    && hasFairPrice();
+                    && hasFairPrice()
+                    && counted('activitiesToday', eventId, 10);
 
       // The host edits what it is. Who is in, how many, and whether it is on
       // at all are the server's to change (api/_participation).
@@ -228,7 +255,8 @@ service cloud.firestore {
                       && request.resource.data.senderId == request.auth.uid
                       && request.resource.data.text is string
                       && request.resource.data.text.size() > 0
-                      && request.resource.data.text.size() <= 2000;
+                      && request.resource.data.text.size() <= 2000
+                      && counted('messagesToday', messageId, 200);
 
         // Messages are immutable once sent. The exception is erasure: a user
         // deleting their account may remove their own messages.

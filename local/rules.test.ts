@@ -3,8 +3,11 @@ import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
 import {
-  addDoc, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch,
+  addDoc, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where,
+  writeBatch,
 } from 'firebase/firestore';
+
+import { DAILY } from '../lib/limits';
 
 import { API_PORT, as, dataService, db, getAdminDb, inHours, plan, signUp, uids, wipe } from './client';
 import { startServer } from './server';
@@ -26,6 +29,25 @@ const denied = (attempt: Promise<unknown>) =>
     assert.equal(error.code, 'permission-denied', String(error));
     return true;
   });
+
+/** Writes these with the count they have to come with, the first of somebody's day unless told otherwise. */
+const withCount = (
+  kind: 'activitiesToday' | 'messagesToday',
+  uid: string,
+  documents: Record<string, object>,
+  changes: object = {}
+) => {
+  const batch = writeBatch(db);
+  Object.entries(documents).forEach(([path, data]) => batch.set(at(path), data));
+  const last = Object.keys(documents)[0].split('/').pop();
+  batch.set(at(`users/${uid}/private/${kind}`), {
+    count: 1, since: serverTimestamp(), at: serverTimestamp(), last, ...changes,
+  }, { merge: true });
+  return batch.commit();
+};
+const activity = (createdBy: string, changes: object = {}) => ({
+  title: 'New', createdBy, status: 'active', attendees: 0, pendingCount: 0, waitlistCount: 0, cost: 0, ...changes,
+});
 
 before(async () => {
   await wipe();
@@ -131,8 +153,8 @@ describe('another member', () => {
   it('cannot join a conversation, write in it, or start one between other people', async () => {
     const say = (senderId: string) => ({ senderId, text: 'Hi', createdAt: new Date() });
     await denied(updateDoc(at(`conversations/${thread}`), { participantIds: [uids.Gus, uids.Eve] }));
-    await denied(addDoc(collection(db, `conversations/${thread}/messages`), say(uids.Eve)));
-    await denied(addDoc(collection(db, `conversations/${thread}/messages`), say(uids.Gus)));
+    await denied(withCount('messagesToday', uids.Eve, { [`conversations/${thread}/messages/a`]: say(uids.Eve) }));
+    await denied(withCount('messagesToday', uids.Eve, { [`conversations/${thread}/messages/b`]: say(uids.Gus) }));
     await denied(setDoc(at('conversations/fake'), { participantIds: [uids.Vera, uids.Gus] }));
   });
 
@@ -202,22 +224,20 @@ describe('a host', () => {
   });
 
   it('cannot put one up in someone else’s name, already full, or at a price no card can pay', async () => {
-    const event = (changes: object) => ({
-      title: 'New', createdBy: uids.Vera, status: 'active', attendees: 0, pendingCount: 0, waitlistCount: 0, cost: 0, ...changes,
-    });
+    await signUp('Ida');
     for (const change of [
       { createdBy: uids.Gus }, { attendees: 40 }, { status: 'removed' }, { title: '' }, { title: 'x'.repeat(121) }, { cost: -5 }, { cost: 0.2 }, { cost: 'free' },
-    ]) await denied(addDoc(collection(db, 'events'), event(change)));
+    ]) await denied(withCount('activitiesToday', uids.Ida, { 'events/new': activity(uids.Ida, change) }));
+    // The same, with nothing wrong with it.
+    await withCount('activitiesToday', uids.Ida, { 'events/new': activity(uids.Ida) });
   });
 
   it('cannot put an address on an activity that is not theirs while making one that is', async () => {
     await as('Eve');
-    const batch = writeBatch(db);
-    batch.set(at('events/evil'), {
-      title: 'New', createdBy: uids.Eve, status: 'active', attendees: 0, pendingCount: 0, waitlistCount: 0, cost: 0,
-    });
-    batch.set(at(`events/${dinner}/place/exact`), { location: 'My cellar' });
-    await denied(batch.commit());
+    await denied(withCount('activitiesToday', uids.Eve, {
+      'events/evil': activity(uids.Eve),
+      [`events/${dinner}/place/exact`]: { location: 'My cellar' },
+    }));
   });
 });
 
@@ -227,5 +247,80 @@ describe('someone who has not confirmed their address', () => {
   it('cannot host or write to someone first', async () => {
     await denied(dataService.createEvent(plan('Too soon')));
     await denied(dataService.getOrCreateConversation(uids.Vera));
+  });
+});
+
+describe('how much one person can put out in a day', () => {
+  const tally = (kind: string) => admin().doc(`users/${uids.Max}/private/${kind}`);
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+  let chat = '';
+  before(async () => {
+    await signUp('Max');
+    chat = await dataService.getOrCreateConversation(uids.Vera);
+  });
+
+  it('is ten activities, and then the app says so', async () => {
+    for (let n = 1; n <= DAILY.activitiesToday.most; n++) await dataService.createEvent(plan(`Number ${n}`));
+    await assert.rejects(dataService.createEvent(plan('One too many')), { message: DAILY.activitiesToday.reached });
+  });
+
+  it('holds for someone going around the app', async () => {
+    const put = (changes?: object) =>
+      withCount('activitiesToday', uids.Max, { 'events/extra': activity(uids.Max) }, changes);
+    const mine = at(`users/${uids.Max}/private/activitiesToday`);
+    const { since } = (await getDoc(mine)).data()!;
+    await denied(setDoc(at('events/extra'), activity(uids.Max)));
+    await denied(put());
+    await denied(put({ count: 11, since }));
+    await denied(put({ count: 10, since }));
+    await denied(put({ count: 1, since: hoursAgo(1) }));
+    await denied(deleteDoc(mine));
+    await denied(setDoc(mine, { count: 0 }));
+    await denied(updateDoc(mine, { since: hoursAgo(30) }));
+    assert.equal((await admin().doc('events/extra').get()).exists, false);
+  });
+
+  it('does not let one count cover two', async () => {
+    await signUp('Two');
+    await denied(withCount('activitiesToday', uids.Two, {
+      'events/one': activity(uids.Two), 'events/other': activity(uids.Two),
+    }));
+  });
+
+  it('starts over a day after the first', async () => {
+    await as('Max');
+    await tally('activitiesToday').update({ since: hoursAgo(23) });
+    await assert.rejects(dataService.createEvent(plan('Still today')), { message: DAILY.activitiesToday.reached });
+    await tally('activitiesToday').update({ since: hoursAgo(25) });
+    await dataService.createEvent(plan('A new day'));
+    assert.equal((await tally('activitiesToday').get()).data()!.count, 1);
+  });
+
+  it('goes by the server’s clock when the device’s is wrong', async () => {
+    await tally('activitiesToday').update({ since: hoursAgo(25), count: 4 });
+    const now = Date.now;
+    Date.now = () => now() - 3 * 3_600_000;
+    try {
+      await dataService.createEvent(plan('Slow watch'));
+    } finally {
+      Date.now = now;
+    }
+    assert.equal((await tally('activitiesToday').get()).data()!.count, 1);
+  });
+
+  it('is two hundred messages, counted even when sent at once', async () => {
+    await Promise.all(['One', 'Two', 'Three'].map((text) => dataService.sendMessage(chat, text)));
+    assert.equal((await tally('messagesToday').get()).data()!.count, 3);
+    await denied(addDoc(collection(db, `conversations/${chat}/messages`), {
+      senderId: uids.Max, text: 'Uncounted', createdAt: new Date(),
+    }));
+    await tally('messagesToday').update({ count: DAILY.messagesToday.most - 1 });
+    await dataService.sendMessage(chat, 'The last one');
+    await assert.rejects(dataService.sendMessage(chat, 'One more'), { message: DAILY.messagesToday.reached });
+  });
+
+  it('leaves the other settings kept there alone', async () => {
+    await setDoc(at(`users/${uids.Max}/private/settings`), { email: { weekly: true } });
+    await deleteDoc(at(`users/${uids.Max}/private/settings`));
   });
 });
