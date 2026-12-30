@@ -5,8 +5,8 @@ screen. This is the working document: phases get ticked off here as they land.
 
 **Where it stands, 29 December 2026.** Everything you asked for and every extra
 you approved is built. Every flow now runs against a real database and the real
-security rules, on a local copy with test accounts: 68 tests, plus a walk
-through the site in a browser. Another 380 tests cover the logic and the look.
+security rules, on a local copy with test accounts: 75 tests, plus a walk
+through the site in a browser. Another 384 tests cover the logic and the look.
 Still unproven: the live site, which runs the November version until you push,
 and real emails, which need the account in section 6.
 
@@ -112,8 +112,8 @@ Nothing here is proven on the live site yet; that is the last part of Phase 5.
 
 *As found on 16 November. Fixed: B1 to B9 (B2 takes effect when the rules are
 deployed; B3 in part: euros and a refund list, while payouts to hosts are by
-hand). Half done: B10, App Check works on the live site since 30 December and still has to
-be enforced; there are no daily limits. B11 is settled: the live storage refuses
+hand). Nearly done: B10. App Check works on the live site since 30 December and still has
+to be enforced; the daily limits are built, and hold once the rules are deployed. B11 is settled: the live storage refuses
 strangers.*
 
 | # | Problem | Why it matters |
@@ -144,7 +144,7 @@ Each phase ends with the app deployable and with a stated proof.
       create → join → request/approve → waitlist/promote → leave → chat → end
       the activity → rate both ways → delete account
 - [x] Security-rule tests for every collection, including "user A cannot read user B's private data"
-- **Proof:** `npm run test:local`, 68 of 68 on 30 December. It found two faults
+- **Proof:** `npm run test:local`, 75 of 75 on 30 December. It found two faults
   that would have reached people; both are fixed (section 9). To click around
   yourself: `npm run local`, then http://localhost:5055.
 
@@ -199,7 +199,8 @@ Direction: **Dusk and Daylight**, following the device's own setting.
 
 - [x] Accessibility pass: labels, states, contrast, keyboard, dialogs. An automated WCAG AA check is clean on every page, in both modes (B8)
 - [x] Load time: the download went from 858 KB to 621 KB compressed by dropping libraries nothing used. Loading each screen separately is still possible later (B9)
-- [ ] Abuse controls: App Check, sensible limits (B10)
+- [x] Daily limits: 10 new activities and 200 messages per person (B10)
+- [ ] App Check enforced (B10)
 - [ ] Full regression of the Phase 0 walkthrough on the production build
 - [ ] Launch checklist with you: live keys, key restrictions, first real activities
 - **Proof:** the walkthrough table, all green, on production.
@@ -270,7 +271,9 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
    confirmed (30 December). The legal notice names Yassine Bendimerad as the
    developer and publisher.
 9. **A list of the people you have blocked**, to unblock them from (30 December).
-10. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
+10. **Daily limits** (30 December): 10 new activities and 200 messages per person,
+    counted from the first one and held by the database itself.
+11. **Not approved, not planned:** group chat (X1), French (X3), error-reporting
    service (X7), native store builds (X8).
 
 ## 8. Done means
@@ -295,6 +298,15 @@ In this order. The details of each step are in [`next-steps.md`](next-steps.md).
 - **Every page but the first was built twice in the browser.** Vercel sent the home
   page's HTML for all of them, so each logged an error and was drawn again. Each
   page has its own now.
+- **The first activity in the feed was picked too early.** It was chosen before the
+  forecast and someone's history had arrived, and then stayed: with rain on the
+  way it could open on a picnic. It now waits for them, 0.8 seconds at the most.
+- **Two parts of the feed's order did nothing.** The host's ratings were weighed but
+  never looked up; they are now. Making way for what someone has already scrolled
+  past was never connected, and still isn't.
+- **Activities you had already joined kept being recommended.** They go last now.
+- **The Thursday email matched interests by exact word**, so "Music" missed
+  something tagged "Jazz". It now matches like the feed does.
 - **Browsers kept showing an old tab icon.** Its address never changed, so they
   never asked again. It now changes with the logo.
 - **App Check would have frozen the app for anyone with a content blocker.**

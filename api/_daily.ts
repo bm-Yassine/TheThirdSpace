@@ -4,6 +4,7 @@ import { isWeeklyDay, justEnded, parisDay, startingSoon, thisWeekend } from '../
 import { getEventStart } from '../lib/eventTime';
 import { safeImageUrl, whenAndWhere } from '../lib/eventPreview';
 import { rankEvents } from '../lib/recommend';
+import { expandInterests } from '../lib/taxonomy';
 import type { Event } from '../lib/types';
 import { SITE, unsubscribeUrl, type Email } from './_email';
 import { blockedBy } from './_blocking';
@@ -131,7 +132,7 @@ export const weeklyPicks = async (db: Firestore, now: Date, addressOf: AddressOf
       const person = (profile.data() as any) ?? {};
       const picks = rankEvents(
         events.filter((event) => !taken.has(String(event.id)) && !unwanted.has(String(event.createdBy))),
-        { interests: person.interests ?? [], personality: person.personality ?? null, coords: null, now }
+        { interests: expandInterests(person.interests ?? []), personality: person.personality ?? null, coords: null, now }
       ).slice(0, PICKS);
       if (!picks.length) return null;
 

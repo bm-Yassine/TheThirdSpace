@@ -142,7 +142,7 @@ firestore.rules           Security rules
 
 ## Status
 
-Everything above is built. 380 tests cover the logic, the server and the visual identity, and 68 more run the security rules and every signed-in flow against a local Firebase. What is left is the launch itself.
+Everything above is built. 384 tests cover the logic, the server and the visual identity, and 75 more run the security rules and every signed-in flow against a local Firebase. What is left is the launch itself.
 
 [`ROADMAP.md`](ROADMAP.md) has what is next and the known limitations.
 

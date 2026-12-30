@@ -19,11 +19,13 @@ export type Taste = {
 };
 
 const EMPTY: Taste = { pastTypes: new Set(), affinityTags: [], met: new Set() };
+/** Until the answer is in. */
+const UNKNOWN: Taste = { ...EMPTY };
 
 /** Far enough back to know someone; near enough to still be true. */
 const RECENT = 15;
 
-let cached: { uid: string; at: number; value: Promise<Taste> } | null = null;
+let cached: { uid: string; at: number; value: Promise<Taste>; known?: Taste } | null = null;
 const FRESH_FOR = 10 * 60_000;
 
 const load = async (uid: string): Promise<Taste> => {
@@ -53,9 +55,13 @@ export const forgetTaste = () => {
   cached = null;
 };
 
+/** Whether this is an answer, rather than nothing yet. */
+export const isKnown = (taste: Taste) => taste !== UNKNOWN;
+
 export function useTaste(): Taste {
   const { user } = useAuth();
-  const [taste, setTaste] = useState<Taste>(EMPTY);
+  // At once when it is already known, so coming back to a screen never waits.
+  const [taste, setTaste] = useState<Taste>(() => (cached && cached.uid === user?.uid && cached.known) || UNKNOWN);
 
   useEffect(() => {
     if (!user) {
@@ -63,10 +69,17 @@ export function useTaste(): Taste {
       return;
     }
     if (!cached || cached.uid !== user.uid || Date.now() - cached.at > FRESH_FOR) {
-      cached = { uid: user.uid, at: Date.now(), value: load(user.uid) };
+      const fresh: NonNullable<typeof cached> = { uid: user.uid, at: Date.now(), value: load(user.uid) };
+      fresh.value.then((value) => (fresh.known = value)).catch(() => undefined);
+      cached = fresh;
     }
     let active = true;
-    cached.value.then((value) => active && setTaste(value)).catch(() => forgetTaste());
+    cached.value
+      .then((value) => active && setTaste(value))
+      .catch(() => {
+        forgetTaste();
+        if (active) setTaste(EMPTY);
+      });
     return () => {
       active = false;
     };
@@ -99,4 +112,35 @@ export function useFamiliarFaces(events: Event[], met: ReadonlySet<string>): (ev
   }, [ids, met]);
 
   return useMemo(() => (event: Event) => counts[String(event.id)] ?? 0, [counts]);
+}
+
+type HostRating = { averageStars: number; ratingCount: number };
+const ratings = new Map<string, Promise<HostRating>>();
+
+/** What people say about whoever hosts each activity. Only members can read it. */
+export function useHostRatings(events: Event[]) {
+  const { user } = useAuth();
+  const [known, setKnown] = useState<Record<string, HostRating | null>>({});
+  const hosts = useMemo(
+    () => [...new Set(events.map((event) => event.createdBy).filter(Boolean))].sort().join(' '),
+    [events]
+  );
+
+  useEffect(() => {
+    if (!user || !hosts) return;
+    let active = true;
+    Promise.all(
+      hosts.split(' ').map(async (uid) => {
+        const known = ratings.get(uid) ?? dataService.getReputation(uid);
+        ratings.set(uid, known);
+        // A failure is not worth remembering.
+        return [uid, await known.catch(() => (ratings.delete(uid), null))] as const;
+      })
+    ).then((entries) => active && setKnown(Object.fromEntries(entries)));
+    return () => {
+      active = false;
+    };
+  }, [user, hosts]);
+
+  return useMemo(() => (event: Event) => known[event.createdBy ?? ''] ?? null, [known]);
 }

@@ -25,10 +25,11 @@ const load = (cell: string): Promise<Forecast | null> => {
  * Looks up the weather for any of these activities.
  *
  * Always returns a function straight away; answers fill in as they arrive, and
- * without one the feed simply ranks on everything else.
+ * without one the feed simply ranks on everything else. `settled` once every
+ * answer is in, or has failed.
  */
-export function useForecasts(events: Event[]): (event: Event) => Weather | null {
-  const [forecasts, setForecasts] = useState<Record<string, Forecast>>({});
+export function useForecasts(events: Event[]): { weatherFor: (event: Event) => Weather | null; settled: boolean } {
+  const [forecasts, setForecasts] = useState<Record<string, Forecast | null>>({});
 
   const cells = useMemo(() => {
     const now = new Date();
@@ -42,7 +43,7 @@ export function useForecasts(events: Event[]): (event: Event) => Weather | null 
     let active = true;
     cells.split(' ').forEach((cell) => {
       load(cell).then((forecast) => {
-        if (active && forecast) setForecasts((known) => ({ ...known, [cell]: forecast }));
+        if (active) setForecasts((known) => ({ ...known, [cell]: forecast }));
       });
     });
     return () => {
@@ -50,10 +51,12 @@ export function useForecasts(events: Event[]): (event: Event) => Weather | null 
     };
   }, [cells]);
 
-  return useMemo(() => {
+  const settled = !cells || cells.split(' ').every((cell) => cell in forecasts);
+  const weatherFor = useMemo(() => {
     return (event: Event) => {
       const cell = cellFor(event);
       return cell ? weatherAt(event, forecasts[cell], new Date()) : null;
     };
   }, [forecasts]);
+  return { weatherFor, settled };
 }

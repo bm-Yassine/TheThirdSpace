@@ -103,7 +103,7 @@ export default function ActivityScreen() {
 
   const hidden = useIsHidden(event?.createdBy ?? '');
   const events = useMemo(() => (event ? [event] : []), [event]);
-  const weather = useForecasts(events);
+  const { weatherFor: weather } = useForecasts(events);
 
   if (initializing || loading || settling) {
     return (

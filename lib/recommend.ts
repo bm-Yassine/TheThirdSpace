@@ -7,16 +7,15 @@ import { weatherReason, weatherScore, type Weather } from './weather';
 /**
  * Ranking for the Discover feed.
  *
- * Deliberately a transparent weighted scorer rather than a learned model. With
- * few users and few events there is nothing for a model to learn from, and the
- * cold-start case *is* the product right now. A hand-built scorer also gives a
- * reason string per event, which a black box cannot — and being able to say
- * "because you like live music, 800 m away" is worth more than a marginally
- * better ordering.
+ * A transparent weighted scorer, not a trained model: a new city has neither the
+ * people nor the activities to train one. What is personal comes from what
+ * someone says (interests, how they like to go out), what they have been to, and
+ * where and when. It also gives a reason for every activity, which a black box
+ * cannot.
  *
- * The weights below are a starting hypothesis, not a result. `lib/signals.ts`
- * records what people actually do so they can eventually be fitted rather than
- * guessed.
+ * The weights below were chosen by hand. `lib/signals.ts` records what each one
+ * was worth every time something is shown, so that they can be fitted once
+ * enough people have used it.
  */
 
 export type RecommendContext = {
@@ -29,6 +28,10 @@ export type RecommendContext = {
   typicalSpend?: number;
   /** Event ids already seen, so the feed does not repeat itself. */
   seenEventIds?: Set<string>;
+  /** What people say about the host, when anyone has. */
+  ratingOf?: (event: Event) => { averageStars: number; ratingCount: number } | null;
+  /** Theirs already: hosting it, going, or waiting to hear. Goes last. */
+  settled?: (event: Event) => boolean;
   /** How they like to go out, from onboarding. */
   personality?: Personality | null;
   /** Kinds of activity they have been to, lowercased. */
@@ -93,14 +96,8 @@ export type ScoredEvent = {
   features: FeatureVector;
 };
 
-/**
- * Each signal returns 0..1; weights are relative, not probabilities.
- *
- * These are a starting hypothesis. `scripts/fit-weights.mjs` fits them
- * against logged outcomes once enough signals exist, and `setWeights` lets a
- * fitted set be applied without shipping a release.
- */
-export const DEFAULT_WEIGHTS: FeatureVector = {
+/** Each signal returns 0..1; weights are relative, not probabilities. */
+export const WEIGHTS: Readonly<FeatureVector> = {
   interest: 3.0,
   proximity: 2.2,
   timing: 1.6,
@@ -112,15 +109,6 @@ export const DEFAULT_WEIGHTS: FeatureVector = {
   weather: 1.5,
   familiar: 1.4,
 };
-
-let WEIGHTS: FeatureVector = { ...DEFAULT_WEIGHTS };
-
-/** Applies a fitted set. Partial overrides keep the defaults for the rest. */
-export const setWeights = (next: Partial<FeatureVector>) => {
-  WEIGHTS = { ...DEFAULT_WEIGHTS, ...next };
-};
-
-export const getWeights = (): FeatureVector => ({ ...WEIGHTS });
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
@@ -241,10 +229,8 @@ export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent
   const proximity = proximityScore(event, context.coords);
   const timing = timingScore(event, context.now);
   const social = socialProofScore(event);
-  const reputation = reputationScore(
-    (event as any).organizerRating,
-    (event as any).organizerRatingCount
-  );
+  const rating = context.ratingOf?.(event);
+  const reputation = reputationScore(rating?.averageStars, rating?.ratingCount);
   const price = priceFitScore(event, context.typicalSpend);
   const novelty = noveltyScore(event, context.seenEventIds);
 
@@ -308,9 +294,10 @@ export function scoreEvent(event: Event, context: RecommendContext): ScoredEvent
   return { event, score, reasons, features };
 }
 
-/** Ranks a feed, highest first. */
+/** Ranks a feed, highest first, with what needs no recommending at the end. */
 export function rankEvents(events: Event[], context: RecommendContext): ScoredEvent[] {
+  const last = (event: Event) => Number(context.settled?.(event) ?? false);
   return events
     .map((event) => scoreEvent(event, context))
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => last(a.event) - last(b.event) || b.score - a.score);
 }

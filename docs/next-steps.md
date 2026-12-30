@@ -30,8 +30,11 @@ Adding it before the push means the same deployment picks it up.
 git push origin main
 ```
 
-The database rules have not changed since the last time. When they do, wait until
-the newest deployment in Vercel says Ready, then:
+The database rules changed with the daily limits (30 December), so they have to go
+online too. **The push first**: wait until the newest deployment in Vercel says
+Ready, then run the command below. The other way round, nobody could write a
+message or put up an activity until the push is live. Anyone with the app already
+open has to reload the page.
 
 ```bash
 npm run deploy:rules
@@ -39,8 +42,8 @@ npm run deploy:rules
 
 If it asks whether to delete indexes that are not in the file, answer no.
 
-**It worked if** you can host an activity with a price on the live site. The old
-rules refuse one.
+**It worked if** you can still put up an activity and send a message on the live
+site.
 
 ## 2. Vercel: two values and your name
 

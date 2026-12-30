@@ -206,6 +206,29 @@ describe('familiar faces in the ranking', () => {
   });
 });
 
+describe('what people say about the host', () => {
+  it('puts the better rated host first', () => {
+    const [a, b] = [makeEvent({ id: 'liked' }), makeEvent({ id: 'not' })];
+    const ranked = rankEvents(
+      [b, a],
+      context({ ratingOf: (e) => ({ averageStars: e.id === 'liked' ? 4.9 : 2, ratingCount: 8 }) })
+    );
+    assert.equal(ranked[0].event.id, 'liked');
+  });
+});
+
+describe('what someone has already settled', () => {
+  it('goes last, however well it fits', () => {
+    const going = makeEvent({ id: 'going', tags: ['Live Music'] });
+    const other = makeEvent({ id: 'other', tags: ['Chess'] });
+    const ranked = rankEvents(
+      [going, other],
+      context({ interests: ['Live Music'], settled: (e) => e.id === 'going' })
+    );
+    assert.deepEqual(ranked.map((r) => r.event.id), ['other', 'going']);
+  });
+});
+
 describe('noveltyScore', () => {
   it('demotes something already seen', () => {
     const e = makeEvent({ id: 'x' });

@@ -22,7 +22,7 @@ import { useReducedMotion } from '../../lib/motion';
 import { joinLabel, usePlaces } from '../../lib/places';
 import { rankEvents, type Reason, type ReasonKind, type ScoredEvent } from '../../lib/recommend';
 import { flushSignals, recordSignal } from '../../lib/signals';
-import { useFamiliarFaces, useTaste } from '../../lib/taste';
+import { isKnown, useFamiliarFaces, useHostRatings, useTaste } from '../../lib/taste';
 import { categoryByLabel, expandInterests } from '../../lib/taxonomy';
 import type { Event } from '../../lib/types';
 import { useEventFeed } from '../../lib/useEventFeed';
@@ -40,6 +40,9 @@ import ViewSwitcher, { type ViewMode } from './ViewSwitcher';
 
 /** As many as anyone will sit through, best first. */
 const MOST = 20;
+
+/** The longest the first activity waits for a better idea of which it should be. */
+const PATIENCE = 800;
 
 const REASON_LOOK: Record<ReasonKind, { icon: IconName; hue: Hue }> = {
   people: { icon: 'people', hue: 'coral' },
@@ -79,16 +82,34 @@ export default function DiscoverView({
   const { width } = useWindowDimensions();
   const wide = width >= Layout.wide;
   const reduced = useReducedMotion();
-  const { profile } = useAuth();
+  const { user, profile, initializing, loadingProfile } = useAuth();
   const { events, loading, failed, retry } = useEventFeed();
   const nearby = useNearby();
   const taste = useTaste();
-  const weatherFor = useForecasts(events);
+  const { weatherFor, settled: forecastIn } = useForecasts(events);
   const familiarCount = useFamiliarFaces(events, taste.met);
+  const ratingOf = useHostRatings(events);
+  const { standing } = usePlaces();
+
+  // The first one shown stays put whatever arrives afterwards, so it is worth a
+  // moment to choose it knowing who is looking, where they are, and the weather.
+  const informed =
+    !loading &&
+    !initializing &&
+    !loadingProfile &&
+    (!user || isKnown(taste)) &&
+    nearby.status !== 'requesting' &&
+    forecastIn;
+  const [ready, setReady] = useState(informed);
+  useEffect(() => {
+    if (ready || loading) return;
+    const timer = setTimeout(() => setReady(true), informed ? 0 : PATIENCE);
+    return () => clearTimeout(timer);
+  }, [ready, loading, informed]);
 
   const ranked = useMemo<ScoredEvent[]>(
     () =>
-      rankEvents(events, {
+      !ready ? [] : rankEvents(events, {
         // Widened through the taxonomy: someone who picked "Music" should
         // match something tagged only "Live Music".
         interests: expandInterests(profile?.interests || []),
@@ -100,8 +121,10 @@ export default function DiscoverView({
         typicalSpend: taste.typicalSpend,
         weatherFor,
         familiarCount,
+        ratingOf,
+        settled: (event) => ['hosting', 'in', 'asked', 'waiting'].includes(standing(event)),
       }).slice(0, MOST),
-    [events, profile?.interests, profile?.personality, nearby.coords, taste, weatherFor, familiarCount]
+    [events, profile?.interests, profile?.personality, nearby.coords, taste, weatherFor, familiarCount, ratingOf, standing, ready]
   );
 
   /**
@@ -306,7 +329,7 @@ export default function DiscoverView({
   // The browser's own frame matches the picture, and is handed back after.
   useChrome(focused);
 
-  if (loading) {
+  if (loading || !ready) {
     return (
       <View style={styles.blank}>
         <Loader size={46} overPhoto />
