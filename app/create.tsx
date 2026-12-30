@@ -44,6 +44,7 @@ type Draft = {
   type: string;
   description: string;
   outdoors: boolean | null;
+  /** How many can come, as typed. 0 is no limit. */
   places: string;
   approve: boolean;
   price: string;
@@ -58,7 +59,7 @@ const EMPTY: Draft = {
   type: '',
   description: '',
   outdoors: null,
-  places: '',
+  places: '0',
   approve: false,
   price: '',
   tags: [],
@@ -109,7 +110,7 @@ export default function CreateScreen() {
       setDraft((current) => ({
         ...current,
         type: current.type || last.type || '',
-        places: current.places || last.maxPeople || '',
+        places: current.places === EMPTY.places ? last.maxPeople || EMPTY.places : current.places,
         approve: last.openToAll === false,
       }));
       if (last.location?.label) setWhere((current) => (current.label ? current : last.location!));
@@ -130,7 +131,7 @@ export default function CreateScreen() {
           type: event.type ?? '',
           description: event.description ?? '',
           outdoors: event.outdoors ?? null,
-          places: event.maxAttendees ? String(event.maxAttendees) : '',
+          places: String(event.maxAttendees || 0),
           approve: !!event.requiresApproval,
           price: event.cost ? String(event.cost) : '',
           tags: event.tags ?? [],
@@ -240,7 +241,7 @@ export default function CreateScreen() {
 
   const check = (): Problems => {
     const found: Problems = {};
-    const places = draft.places.trim();
+    const places = Number(draft.places);
     const price = parsePrice(draft.price);
     if (!draft.title.trim()) found.title = 'Give it a name.';
     if (!draft.type) found.type = 'Pick the closest one.';
@@ -250,8 +251,7 @@ export default function CreateScreen() {
       found.when = 'That’s already gone by. Pick a later time.';
     }
     if (!where.label.trim()) found.where = 'Say where to meet.';
-    if (places && !/^[1-9]\d{0,3}$/.test(places)) found.places = 'A number, or leave it empty for no limit.';
-    else if (places && Number(places) < Number(original?.attendees || 0)) {
+    if (places > 0 && places < Number(original?.attendees || 0)) {
       found.places = `${original!.attendees} people already have a place.`;
     }
     if (!price.ok) {
@@ -300,7 +300,7 @@ export default function CreateScreen() {
         outdoors,
         startsAt: startsAt!.toISOString(),
         durationMinutes: schedule.durationMinutes,
-        maxAttendees: draft.places.trim() ? Number(draft.places) : undefined,
+        maxAttendees: Number(draft.places),
         requiresApproval: draft.approve,
         cost: price.ok ? price.amount : 0,
         // Topped up from what was written, so nobody has to think in tags for
@@ -472,8 +472,8 @@ export default function CreateScreen() {
           </Card>
         ) : (
           <View style={styles.pair}>
-            <Button title="Library" icon="music" variant="secondary" grow onPress={() => setPicking('song')} />
             <Button title="Your own" icon="upload" variant="secondary" grow onPress={pickSong} />
+            <Button title="Library" icon="music" variant="secondary" grow onPress={() => setPicking('song')} />
           </View>
         )}
         <Text style={[Type.small, { color: Color.text3 }]}>
@@ -487,10 +487,13 @@ export default function CreateScreen() {
             <Field
               label="Places"
               value={draft.places}
-              onChangeText={(places) => set({ places })}
-              placeholder="No limit"
+              // Digits only, and typing after the 0 replaces it.
+              onChangeText={(typed) => set({ places: typed.replace(/\D/g, '').replace(/^0+(?=\d)/, '') })}
+              onBlur={() => !draft.places && set({ places: '0' })}
+              selectTextOnFocus
               keyboardType="number-pad"
               maxLength={4}
+              hint="0 means no limit"
               error={problems.places}
             />
           </View>

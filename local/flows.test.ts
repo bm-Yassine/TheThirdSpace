@@ -437,6 +437,21 @@ describe('blocking', () => {
   });
 });
 
+describe('the number of places', () => {
+  it('can be lifted with a 0, which lets in everyone who was waiting', async () => {
+    await as('Hana');
+    const quiz = await dataService.createEvent(plan('Quiz', { maxAttendees: 1 }));
+    for (const name of ['Bea', 'Cleo', 'Dov']) {
+      await as(name);
+      await dataService.joinEvent(quiz);
+    }
+    assert.deepEqual(await counts(quiz), { in: 1, asked: 0, waiting: 2 });
+    await as('Hana');
+    await dataService.updateEvent(quiz, { maxAttendees: 0 });
+    assert.deepEqual(await counts(quiz), { in: 3, asked: 0, waiting: 0 });
+  });
+});
+
 describe('money', () => {
   const WEBHOOK = `${SITE}/api/stripe-webhook`;
   let stripe: Server;

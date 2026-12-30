@@ -141,7 +141,7 @@ Each phase ends with the app deployable and with a stated proof.
       create → join → request/approve → waitlist/promote → leave → chat → end
       the activity → rate both ways → delete account
 - [x] Security-rule tests for every collection, including "user A cannot read user B's private data"
-- **Proof:** `npm run test:local`, 66 of 66 on 30 December. It found two faults
+- **Proof:** `npm run test:local`, 67 of 67 on 30 December. It found two faults
   that would have reached people; both are fixed (section 9). To click around
   yourself: `npm run local`, then http://localhost:5055.
 
