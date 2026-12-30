@@ -660,6 +660,42 @@ describe('the daily job', () => {
     assert.deepEqual(await dataService.getSignals(), []);
   });
 
+  it('takes distances out of old feed records, and nothing else', async () => {
+    const { forgetDistances } = require('../api/_cleanup') as typeof import('../api/_cleanup');
+    const db = getAdminDb();
+    const record = (id: string) => db.doc(`users/${uids.Rosa}/signals/${id}`);
+    const recordedAt = new Date('2026-11-20T10:00:00Z');
+    const old = { eventId: 'a', action: 'impression', at: 1 };
+    await Promise.all([
+      record('old').set({ id: 'old', recordedAt, events: [
+        { ...old, score: 5.2, features: { interest: 1, proximity: 1 } }, { eventId: 'a', action: 'open', at: 2 },
+      ] }),
+      record('oldest').set({ id: 'oldest', recordedAt, events: [{ ...old, score: 5.2 }] }),
+      record('new').set({ id: 'new', recordedAt, events: [{ ...old, type: 'Music', features: { interest: 1 } }] }),
+      // More than one page of them.
+      ...Array.from({ length: 320 }, (_, n) =>
+        record(`many${n}`).set({ id: `many${n}`, recordedAt, events: [{ ...old, features: { interest: 0, proximity: 0.5 } }] })),
+    ]);
+
+    assert.equal((await (await run('local-only')).json()).distances, 322);
+    const read = async (id: string) => (await record(id).get()).data() as any;
+    const { events, ...rest } = await read('old');
+    assert.deepEqual(events, [{ ...old, total: 3, features: { interest: 1 } }, { eventId: 'a', action: 'open', at: 2 }]);
+    assert.deepEqual([rest.id, rest.recordedAt.toDate()], ['old', recordedAt]);
+    assert.deepEqual((await read('oldest')).events, [old]);
+    assert.deepEqual((await read('new')).events, [{ ...old, type: 'Music', features: { interest: 1 } }]);
+    const everything = (await db.collectionGroup('signals').get()).docs.map((doc) => JSON.stringify(doc.data())).join();
+    assert.ok(!/proximity|"score"/.test(everything));
+
+    // Again tomorrow, for old tabs; once a week is up and nothing is left, never again.
+    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+    assert.equal(await forgetDistances(db, inDays(1)), 0);
+    await record('late').set({ id: 'late', recordedAt, events: [{ ...old, features: { proximity: 1 } }] });
+    assert.equal(await forgetDistances(db, inDays(8)), 1);
+    assert.equal(await forgetDistances(db, inDays(9)), 0);
+    assert.equal(await forgetDistances(db, inDays(10)), 'finished');
+  });
+
   it('stops emailing whoever pressed the link in one', async () => {
     const link = mail.map((message) => /https:\/\/[^"]*\/api\/emails\?[^"]*/.exec(message.html)?.[0]).find(Boolean)!;
     const { search } = new URL(link.replace(/&amp;/g, '&'));

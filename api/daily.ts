@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 import { askForRatings, moderatorNote, passOn, remind, weeklyPicks } from './_daily';
+import { forgetDistances } from './_cleanup';
 import { addressOf, emailIsSetUp, sendEmails, type Email } from './_email';
 import { getAdminDb, moderators } from './_lib';
 import { findTrends } from './_trends';
@@ -49,6 +50,10 @@ export default async function handler(request: VercelRequest, response: VercelRe
   await part('trends', () => findTrends(db, now));
   if (emailIsSetUp()) await part('weekly', () => collect(weeklyPicks(db, now, addressOf)));
   await part('emailed', () => sendEmails(outbox));
+  await part('distances', () => forgetDistances(db, now));
+
+  // Counts only: this is how to see from Vercel's log that it ran.
+  console.log('Daily job:', JSON.stringify(done));
 
   const failed = Object.values(done).includes('failed');
   return response.status(failed ? 500 : 200).json(done);

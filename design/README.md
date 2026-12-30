@@ -213,4 +213,4 @@ The concept began as a scrollable Figma Make wireframe. What changed on the way 
 ---
 
 <sub>Design and development by <b>Yassine</b> · <a href="https://github.com/bm-Yassine">@bm-Yassine</a><br>
-Built for a client and published with their permission. Screens captured from the running app at 390×844, in Dusk, with sample data.</sub>
+Screens captured from the running app at 390×844, in Dusk, with sample data.</sub>

@@ -188,7 +188,7 @@ firestore.rules           Security rules
 
 ## Status
 
-**First version, live since 30 December 2026.** Everything above is built. 408 tests cover the logic, the server and the visual identity, and 78 more run the security rules and every signed-in flow against a local Firebase.
+**First version, live since 30 December 2026.** Everything above is built. 408 tests cover the logic, the server and the visual identity, and 79 more run the security rules and every signed-in flow against a local Firebase.
 
 Payments are in Stripe's test mode, so no card is charged yet. Trends need at least three people, and the points at least five, before they say anything.
 
